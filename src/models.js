@@ -1,0 +1,410 @@
+import * as THREE from 'three';
+
+function stdMat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: opts.roughness ?? 0.42,
+    metalness: opts.metalness ?? 0.28,
+    emissive: opts.emissive ?? 0x000000,
+    emissiveIntensity: opts.emissiveIntensity ?? 0
+  });
+}
+
+/**
+ * High-detail 3D Chibi Kamen Rider Builder
+ * Features chunky heroic chibi proportions, multi-part sculpted helmet,
+ * compound eyes with visor rim, glowing Driver Belt, articulated scarf/cape/wings,
+ * custom energy weapon, and a built-in 3D slash arc mesh.
+ */
+export function createChibiRider(driver) {
+  const col = driver.c;
+  const root = new THREE.Group();
+
+  const armorMat = stdMat(col.armor, { roughness: 0.24, metalness: 0.45 });
+  const darkMat = stdMat(col.dark, { roughness: 0.36, metalness: 0.35 });
+  const subMat = stdMat(col.sub, { roughness: 0.58, metalness: 0.16 });
+  const beltMat = stdMat(col.belt, { roughness: 0.18, metalness: 0.72 });
+  const trimMat = stdMat(0xf8fafc, { roughness: 0.22, metalness: 0.55 });
+  const eyeMat = stdMat(col.eye, {
+    roughness: 0.08,
+    metalness: 0.12,
+    emissive: col.eye,
+    emissiveIntensity: 1.05
+  });
+  const coreMat = stdMat(col.core, {
+    roughness: 0.12,
+    emissive: col.core,
+    emissiveIntensity: 1.25
+  });
+  const scarfMat = stdMat(col.scarf, { roughness: 0.62, metalness: 0.06 });
+
+  // Ground shadow
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.68, 20),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.025;
+  root.add(shadow);
+
+  const body = new THREE.Group();
+  root.add(body);
+
+  // Chunky Chibi Legs + Knee Guards + Boots
+  function makeLeg(side) {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.22, 0.46, 0);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.16, 4, 8), subMat);
+    thigh.position.y = -0.14;
+    thigh.castShadow = true;
+    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.1), armorMat);
+    knee.position.set(0, -0.22, 0.12);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.38), darkMat);
+    boot.position.set(0, -0.36, 0.05);
+    boot.castShadow = true;
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.4), trimMat);
+    sole.position.set(0, -0.44, 0.05);
+    leg.add(thigh, knee, boot, sole);
+    return leg;
+  }
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+  body.add(leftLeg, rightLeg);
+
+  // Torso + Layered Chest Armor + Collar
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.64, 12), subMat);
+  torso.position.y = 0.78;
+  torso.castShadow = true;
+  body.add(torso);
+
+  const chestL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.56), armorMat);
+  chestL.position.set(-0.2, 0.9, 0.02);
+  chestL.rotation.z = 0.08;
+  chestL.castShadow = true;
+  const chestR = chestL.clone();
+  chestR.position.x = 0.2;
+  chestR.rotation.z = -0.08;
+  const sternum = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), coreMat);
+  sternum.position.set(0, 0.9, 0.32);
+  sternum.scale.set(1, 1.2, 0.5);
+  body.add(chestL, chestR, sternum);
+
+  // Sculpted Shoulder Pauldrons
+  const pauldronGeo = new THREE.SphereGeometry(0.25, 12, 10);
+  const lPad = new THREE.Mesh(pauldronGeo, armorMat);
+  lPad.position.set(-0.48, 1.04, 0);
+  lPad.scale.set(1.12, 0.82, 1.06);
+  lPad.castShadow = true;
+  const rPad = lPad.clone();
+  rPad.position.x = 0.48;
+  body.add(lPad, rPad);
+
+  // ICONIC HENSHIN DRIVER BELT (with side grips + glowing turbine core)
+  const beltBand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 16), beltMat);
+  beltBand.position.y = 0.52;
+  const buckleBase = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.26, 0.16), stdMat(0x111827, { roughness: 0.25, metalness: 0.7 }));
+  buckleBase.position.set(0, 0.52, 0.36);
+  const buckleFrame = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 16), beltMat);
+  buckleFrame.position.set(0, 0.52, 0.45);
+  const beltCore = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.07, 14), coreMat);
+  beltCore.rotation.x = Math.PI / 2;
+  beltCore.position.set(0, 0.52, 0.43);
+  const leverL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.08), eyeMat);
+  leverL.position.set(-0.24, 0.54, 0.38);
+  const leverR = leverL.clone();
+  leverR.position.x = 0.24;
+  body.add(beltBand, buckleBase, buckleFrame, beltCore, leverL, leverR);
+
+  // Articulated Chibi Arms + Gauntlets
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.5, 0.96, 0);
+  const lUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.22, 4, 8), darkMat);
+  lUpper.position.y = -0.18;
+  lUpper.castShadow = true;
+  const lFist = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), armorMat);
+  lFist.position.y = -0.36;
+  leftArm.add(lUpper, lFist);
+  body.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.5, 0.96, 0);
+  const rUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.22, 4, 8), armorMat);
+  rUpper.position.y = -0.18;
+  rUpper.castShadow = true;
+  const rFist = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), armorMat);
+  rFist.position.y = -0.36;
+  rightArm.add(rUpper, rFist);
+
+  // Driver Signature Energy Weapon
+  const bladeMat = stdMat(col.fx, { emissive: col.fx, emissiveIntensity: 1.0, roughness: 0.1 });
+  const weapon = new THREE.Group();
+  weapon.position.set(0, -0.36, 0.12);
+  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.36, 8), beltMat);
+  hilt.rotation.x = Math.PI / 2;
+  const bladeLen = driver.rarity === 'SSR' ? 1.45 : 1.15;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, bladeLen), bladeMat);
+  blade.position.z = bladeLen / 2 + 0.14;
+  weapon.add(hilt, blade);
+  weapon.visible = driver.style !== 'hopper';
+  rightArm.add(weapon);
+  body.add(rightArm);
+
+  // 3D Glowing Slash Arc (flashes during attacks!)
+  const slashArc = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.55, 16, 1, -Math.PI * 0.42, Math.PI * 0.84),
+    new THREE.MeshBasicMaterial({ color: col.fx, transparent: true, opacity: 0.82, side: THREE.DoubleSide })
+  );
+  slashArc.rotation.x = -Math.PI / 2;
+  slashArc.rotation.z = -Math.PI / 2;
+  slashArc.position.set(0, 0.9, 0.35);
+  slashArc.visible = false;
+  body.add(slashArc);
+
+  // Iconic Flowing Rider Scarf
+  const scarfPivot = new THREE.Group();
+  scarfPivot.position.set(0, 1.12, -0.2);
+  const neckWrap = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.09, 8, 16), scarfMat);
+  neckWrap.rotation.x = Math.PI / 2;
+  neckWrap.position.set(0, 0, 0.2);
+  const scarf1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.65), scarfMat);
+  scarf1.position.set(0, -0.02, -0.28);
+  scarf1.castShadow = true;
+  const scarf2 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.62), scarfMat);
+  scarf2.position.set(0, -0.1, -0.82);
+  scarf2.rotation.x = 0.22;
+  scarfPivot.add(neckWrap, scarf1, scarf2);
+  body.add(scarfPivot);
+
+  // Form-Specific Back Flair (Wings / Cape / Halo)
+  if (driver.style === 'falcon' || driver.style === 'cyber') {
+    const wGeo = new THREE.BoxGeometry(1.1, 0.08, 0.45);
+    const lW = new THREE.Mesh(wGeo, eyeMat);
+    lW.position.set(-0.74, 1.04, -0.38);
+    lW.rotation.set(0.15, 0.36, 0.36);
+    const rW = lW.clone();
+    rW.position.x = 0.74;
+    rW.rotation.set(0.15, -0.36, -0.36);
+    body.add(lW, rW);
+  }
+  if (driver.style === 'dragoon' || driver.style === 'eclipse' || driver.style === 'overlord') {
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.92, 0.08), scarfMat);
+    cape.position.set(0, 0.68, -0.38);
+    cape.rotation.x = 0.24;
+    cape.castShadow = true;
+    body.add(cape);
+  }
+  let halo = null;
+  if (driver.style === 'astral' || driver.style === 'overlord' || driver.style === 'eclipse') {
+    halo = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.055, 8, 28), eyeMat);
+    halo.position.set(0, 1.88, -0.34);
+    body.add(halo);
+  }
+
+  // BIG EXPRESSIVE CHIBI HELMET HEAD
+  const head = new THREE.Group();
+  head.position.set(0, 1.58, 0);
+
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 16), armorMat);
+  helmet.scale.set(1.08, 0.95, 1.04);
+  helmet.castShadow = true;
+  head.add(helmet);
+
+  // Forehead Crest Jewel (O-Signal!)
+  const oSignal = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), coreMat);
+  oSignal.position.set(0, 0.26, 0.56);
+  head.add(oSignal);
+
+  // Center Helmet Fin
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.75), darkMat);
+  fin.position.set(0, 0.45, -0.05);
+  head.add(fin);
+
+  // Sculpted Crusher Mouthplate
+  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.34), subMat);
+  chin.position.set(0, -0.26, 0.42);
+  const vent = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.08), beltMat);
+  vent.position.set(0, -0.28, 0.58);
+  head.add(chin, vent);
+
+  // Iconic Compound Eyes
+  if (driver.style === 'cyclops' || driver.style === 'cyber') {
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.24), eyeMat);
+    visor.position.set(0, 0.02, 0.5);
+    head.add(visor);
+  } else {
+    const eyeGeo = new THREE.SphereGeometry(0.2, 14, 10);
+    const lEye = new THREE.Mesh(eyeGeo, eyeMat);
+    lEye.position.set(-0.25, 0.03, 0.5);
+    lEye.scale.set(1.05, 0.85, 0.52);
+    lEye.rotation.z = -0.22;
+    const rEye = lEye.clone();
+    rEye.position.x = 0.25;
+    rEye.rotation.z = 0.22;
+    head.add(lEye, rEye);
+  }
+
+  // Distinct Horns / Antennae / Crown per Driver
+  const hornMat = stdMat(col.eye, { metalness: 0.55, roughness: 0.18, emissive: col.eye, emissiveIntensity: 0.35 });
+  if (driver.style === 'astral' || driver.style === 'overlord') {
+    const mid = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.68, 6), hornMat);
+    mid.position.set(0, 0.74, 0.16);
+    const lH = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.56, 6), hornMat);
+    lH.position.set(-0.36, 0.58, 0.12);
+    lH.rotation.z = 0.48;
+    const rH = lH.clone();
+    rH.position.x = 0.36;
+    rH.rotation.z = -0.48;
+    head.add(mid, lH, rH);
+  } else if (driver.style === 'dragoon' || driver.style === 'eclipse') {
+    const lH = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.64, 6), hornMat);
+    lH.position.set(-0.34, 0.6, 0.18);
+    lH.rotation.set(0.25, 0, 0.52);
+    const rH = lH.clone();
+    rH.position.x = 0.34;
+    rH.rotation.set(0.25, 0, -0.52);
+    head.add(lH, rH);
+  } else {
+    const antGeo = new THREE.CylinderGeometry(0.035, 0.06, 0.58, 8);
+    const lA = new THREE.Mesh(antGeo, hornMat);
+    lA.position.set(-0.24, 0.62, 0.18);
+    lA.rotation.set(0.18, 0, 0.36);
+    const rA = lA.clone();
+    rA.position.x = 0.24;
+    rA.rotation.set(0.18, 0, -0.36);
+    head.add(lA, rA);
+  }
+
+  body.add(head);
+
+  return { root, body, leftLeg, rightLeg, leftArm, rightArm, weapon, slashArc, scarfPivot, head, halo };
+}
+
+/**
+ * Chunky 3D Chibi Kaijin Enemies & Bosses
+ */
+export function createEnemyMesh(kind, isBoss = false) {
+  const root = new THREE.Group();
+  const s = isBoss ? 1.85 : 1.0;
+
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.58 * s, 14),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.025;
+  root.add(shadow);
+
+  const body = new THREE.Group();
+  body.scale.setScalar(s);
+  root.add(body);
+
+  let mainMat;
+  if (kind === 'beetle') mainMat = stdMat(0x15803d, { roughness: 0.28, metalness: 0.42 });
+  else if (kind === 'drone') mainMat = stdMat(0x4338ca, { roughness: 0.22, metalness: 0.68 });
+  else if (isBoss) mainMat = stdMat(0x881337, { roughness: 0.28, metalness: 0.52 });
+  else mainMat = stdMat(0x374151, { roughness: 0.5, metalness: 0.25 });
+
+  const eyeColor = kind === 'drone' ? 0x38bdf8 : isBoss ? 0xfacc15 : 0xef4444;
+  const eyeMat = stdMat(eyeColor, { emissive: eyeColor, emissiveIntensity: 1.1 });
+
+  if (kind === 'drone') {
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), mainMat);
+    core.position.y = 1.2;
+    core.castShadow = true;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), eyeMat);
+    eye.position.set(0, 1.2, 0.4);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.06, 6, 18), eyeMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 1.2;
+    body.add(core, eye, ring);
+  } else {
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.68, 10), mainMat);
+    torso.position.y = 0.64;
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), mainMat);
+    head.position.y = 1.28;
+    head.scale.set(1.06, 0.92, 1.0);
+    head.castShadow = true;
+    const lEye = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.12), eyeMat);
+    lEye.position.set(-0.18, 1.32, 0.42);
+    const rEye = lEye.clone();
+    rEye.position.x = 0.18;
+    body.add(torso, head, lEye, rEye);
+
+    if (kind === 'beetle' || isBoss) {
+      const hMat = stdMat(isBoss ? 0xfacc15 : 0x84cc16, { roughness: 0.2, metalness: 0.55 });
+      const lHorn = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 6), hMat);
+      lHorn.position.set(-0.32, 1.78, 0.08);
+      lHorn.rotation.z = 0.38;
+      const rHorn = lHorn.clone();
+      rHorn.position.x = 0.32;
+      rHorn.rotation.z = -0.38;
+      body.add(lHorn, rHorn);
+    }
+    if (isBoss) {
+      const aura = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 6, 20), eyeMat);
+      aura.rotation.x = Math.PI / 2;
+      aura.position.y = 0.14;
+      body.add(aura);
+    }
+  }
+
+  return { root, body, mainMat };
+}
+
+export function createOreMesh(color) {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.58, 0),
+    stdMat(0x334155, { roughness: 0.78 })
+  );
+  base.position.y = 0.32;
+  base.castShadow = true;
+  const crystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.44, 0),
+    stdMat(color, { emissive: color, emissiveIntensity: 0.72, roughness: 0.18, metalness: 0.45 })
+  );
+  crystal.position.set(0, 0.82, 0);
+  crystal.castShadow = true;
+  g.add(base, crystal);
+  return { group: g, crystal };
+}
+
+export function createCrateMesh() {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.8, 0.92),
+    stdMat(0xb45309, { roughness: 0.55 })
+  );
+  box.position.y = 0.4;
+  box.castShadow = true;
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.98, 0.15, 0.98),
+    stdMat(0xfbbf24, { metalness: 0.65, roughness: 0.24, emissive: 0xd97706, emissiveIntensity: 0.3 })
+  );
+  trim.position.y = 0.5;
+  g.add(box, trim);
+  return g;
+}
+
+export function createDropMesh(kind) {
+  const colorMap = {
+    gold: 0xfacc15,
+    exp: 0x38bdf8,
+    crystal: 0x22d3ee,
+    scrap: 0x94a3b8,
+    bio: 0x22c55e,
+    volt: 0xfde047,
+    gem: 0x818cf8
+  };
+  const col = colorMap[kind] ?? 0xffffff;
+  const geo = kind === 'gold'
+    ? new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10)
+    : new THREE.OctahedronGeometry(0.26, 0);
+  const mesh = new THREE.Mesh(
+    geo,
+    stdMat(col, { emissive: col, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.4 })
+  );
+  mesh.position.y = 0.45;
+  return mesh;
+}

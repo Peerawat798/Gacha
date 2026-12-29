@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>HENSHIN CRAFT 3D — ไรเดอร์โตเกียว</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23e11d48'/%3E%3Cellipse cx='22' cy='32' rx='11' ry='13' fill='%23ffd166'/%3E%3Cellipse cx='42' cy='32' rx='11' ry='13' fill='%23ffd166'/%3E%3Ccircle cx='32' cy='18' r='4' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="top-bar">
+      <div class="rider-summary">
+        <div id="hdrDot" class="rider-dot"></div>
+        <div class="rider-meta">
+          <div class="rider-title-row">
+            <span id="hdrName" class="rider-name">Crimson Hopper</span>
+            <span id="hdrDevBadge" class="dev-pill hidden">DEV</span>
+          </div>
+          <div class="rider-stats-row">
+            <span id="hdrLv">LV 1/20</span>
+            <span id="hdrGold" class="gold">50G</span>
+            <span id="hdrCrystal" class="crystal">💠6</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnTime" class="icon-btn" title="เปลี่ยนเวลา (กลางวัน / เย็น / กลางคืน)">☀️ กลางวัน</button>
+        <button id="btnWarpTop" class="icon-btn accent" title="เลือกด่าน / วาร์ป">🌀 ด่าน</button>
+        <button id="btnAuto" class="icon-btn" title="โหมดออโต้ (ปลดล็อกที่ LV 20 MAX)">🔒 AUTO</button>
+        <button id="btnDev" class="icon-btn dev-btn" title="โหมดนักพัฒนา">DEV</button>
+        <button id="btnSound" class="icon-btn" title="เปิด/ปิดเสียง">🔊</button>
+      </div>
+    </header>
+
+    <!-- DEV DRAWER -->
+    <section id="devDrawer" class="dev-drawer hidden">
+      <div class="dev-head">
+        <span>🛠️ โหมดนักพัฒนา (ทดสอบได้ทุกอย่าง)</span>
+        <button id="btnCloseDev" class="mini-close">ปิด</button>
+      </div>
+      <div class="dev-grid">
+        <button id="devUnlockAll" class="dev-act primary">🚀 ปลดล็อกทั้งหมด!</button>
+        <button id="devGod" class="dev-act">🛡 อมตะ: ปิด</button>
+        <button id="devFull" class="dev-act sky">⚡ HP/SP เต็ม</button>
+        <button id="devBoss" class="dev-act red">👹 เสกบอสทันที</button>
+        <button id="devLv" class="dev-act">⬆️ +1 LV</button>
+        <button id="devMats" class="dev-act">📦 +50 วัตถุดิบ</button>
+        <button id="devCry" class="dev-act">💠 +30 คริสตัล</button>
+        <button id="devReset" class="dev-act danger">🔄 รีเซ็ตเซฟ</button>
+      </div>
+    </section>
+
+    <!-- MAIN RESPONSIVE WORKSPACE -->
+    <div class="workspace">
+      <!-- 3D VIEWPORT + CONTROLS -->
+      <div class="stage-col">
+        <div class="viewport-card">
+          <div id="canvasHost" class="canvas-host"></div>
+
+          <!-- Floating HUD -->
+          <div class="hud-top">
+            <div class="hud-bars">
+              <div class="bar-label"><span>HP</span><span id="hudHpText">115/115</span></div>
+              <div class="bar-track"><div id="hudHpBar" class="bar-fill hp"></div></div>
+              <div class="bar-label sp"><span>SP</span><span id="hudSpText">30%</span></div>
+              <div class="bar-track sm"><div id="hudSpBar" class="bar-fill sp"></div></div>
+              <div class="exp-row"><span>EXP</span><div class="bar-track xs"><div id="hudExpBar" class="bar-fill exp"></div></div></div>
+            </div>
+
+            <div class="hud-right">
+              <div id="hudZone" class="zone-pill">🗼 กลางกรุงโตเกียว</div>
+              <div id="bossHud" class="boss-hud hidden">
+                <div class="bar-label boss"><span id="bossName">BOSS</span><span id="bossHpText">0</span></div>
+                <div class="bar-track"><div id="bossHpBar" class="bar-fill boss"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Henshin / Skill Cut-in -->
+          <div id="cutinBanner" class="cutin hidden">
+            <div id="cutinTitle" class="cutin-title">HENSHIN!</div>
+            <div id="cutinSub" class="cutin-sub">Crimson Hopper • Hopper Driver</div>
+          </div>
+
+          <!-- Contextual Station Button -->
+          <button id="btnInteract" class="interact-float hidden">กดใช้งาน</button>
+
+          <!-- Floating Damage Text Container -->
+          <div id="popupLayer" class="popup-layer"></div>
+
+          <!-- Defeat Overlay -->
+          <div id="deadOverlay" class="dead-overlay hidden">
+            <div class="dead-title">หมดสติ!</div>
+            <div class="dead-sub">กลับไปพักฟื้นที่กลางกรุงโตเกียว แล้วอัปเกรดเข็มขัดก่อนกลับมาลุยใหม่</div>
+            <button id="btnRespawnTokyo" class="btn-primary">🗼 กลับกลางกรุงโตเกียว</button>
+          </div>
+        </div>
+
+        <!-- Touch Controls (Portrait iPad thumb friendly) -->
+        <div class="controls-bar">
+          <div id="joyZone" class="joy-zone">
+            <div class="joy-ring"></div>
+            <div id="joyKnob" class="joy-knob"></div>
+          </div>
+
+          <div class="ctrl-hint">
+            <b>บังคับมือ (Top-Down 3D)</b>
+            <span>ลากจอย / WASD</span>
+            <span>J โจมตี • K ท่าไม้ตาย • H ฮีล</span>
+          </div>
+
+          <div class="action-grid">
+            <button id="ctlHeal" class="act-btn heal"><span>💊</span><small id="ctlHealCnt">3</small></button>
+            <button id="ctlSkill" class="act-btn skill"><span>💥</span><small>KICK</small></button>
+            <button id="ctlHenshin" class="act-btn henshin"><span>🔁</span><small>แปลงร่าง</small></button>
+            <button id="ctlAttack" class="act-btn attack"><span>⚔️</span><small>โจมตี</small></button>
+          </div>
+        </div>
+
+        <div id="toast" class="toast hidden"></div>
+      </div>
+
+      <!-- SIDE / BOTTOM MENU PANELS -->
+      <div class="menu-col">
+        <nav class="tab-bar">
+          <button data-tab="craft" class="tab-btn active">🛠️<span>คราฟต์</span></button>
+          <button data-tab="gacha" class="tab-btn">🎰<span>กาชา</span></button>
+          <button data-tab="drivers" class="tab-btn">🎛️<span>เข็มขัด</span></button>
+          <button data-tab="stats" class="tab-btn">⬆️<span>สเตตัส</span><b id="spBadge" class="sp-badge hidden">0</b></button>
+          <button data-tab="missions" class="tab-btn">🎯<span>ภารกิจ</span></button>
+        </nav>
+
+        <main class="panel-card">
+          <!-- CRAFT -->
+          <section id="tab-craft" class="tab-panel">
+            <div class="panel-head">
+              <h2>โต๊ะคราฟต์ไอเทม & เข็มขัด</h2>
+              <div class="mat-strip" id="matStrip"></div>
+            </div>
+            <div id="craftItemsGrid" class="card-grid-2"></div>
+            <h3 class="sub-head">สร้างเข็มขัด Driver สายหลัก</h3>
+            <div id="craftDriversList" class="stack-list"></div>
+          </section>
+
+          <!-- GACHA -->
+          <section id="tab-gacha" class="tab-panel hidden">
+            <div class="gacha-hero">
+              <div class="gacha-top-row">
+                <span class="event-pill">EVENT LIMITED • สายฟรี</span>
+                <span class="crystal-bal">💠 <b id="gachaBal">0</b></span>
+              </div>
+              <h2>ตู้กาชาไรเดอร์อีเว้น</h2>
+              <p>ใช้คริสตัลจากภารกิจ บอส และเลเวลอัป — การันตี SSR ครบ 30 โรล</p>
+              <div class="pity-bar">
+                <span>การันตี SSR (Pity)</span>
+                <b><span id="gachaPity">0</span> / 30</b>
+              </div>
+              <div class="gacha-btns">
+                <button id="btnPull1" class="btn-sky">สุ่ม 1 ครั้ง (2💠)</button>
+                <button id="btnPull10" class="btn-gold">สุ่ม 10 ครั้ง (18💠)</button>
+              </div>
+            </div>
+            <div id="gachaResultsBox" class="gacha-results hidden">
+              <div class="sub-head">🎁 ผลการสุ่ม</div>
+              <div id="gachaResultsGrid" class="card-grid-2"></div>
+            </div>
+            <div class="sub-head">ของลิมิเต็ดในตู้</div>
+            <div id="gachaPoolList" class="stack-list"></div>
+          </section>
+
+          <!-- DRIVERS -->
+          <section id="tab-drivers" class="tab-panel hidden">
+            <div class="panel-head"><h2>เข็มขัดแปลงร่าง (Drivers)</h2></div>
+            <div id="driversList" class="stack-list"></div>
+          </section>
+
+          <!-- STATS -->
+          <section id="tab-stats" class="tab-panel hidden">
+            <div class="panel-head">
+              <h2>อัปเกรดสเตตัส</h2>
+              <span class="sp-pill">SP: <b id="statSp">0</b></span>
+            </div>
+            <p class="hint-text">เน้นฟาร์มมือถึง <b>MAX LV 20</b> จะปลดล็อกโหมด <b>AUTO</b></p>
+            <div id="statsList" class="stack-list"></div>
+            <div class="derived-grid">
+              <div><small>HP</small><b id="dHp">0</b></div>
+              <div><small>ATK</small><b id="dAtk">0</b></div>
+              <div><small>DEF</small><b id="dDef">0</b></div>
+              <div><small>CRIT</small><b id="dCrit">0%</b></div>
+            </div>
+          </section>
+
+          <!-- MISSIONS -->
+          <section id="tab-missions" class="tab-panel hidden">
+            <div class="panel-head">
+              <h2>ภารกิจสายฟรี</h2>
+              <button id="btnDaily" class="btn-daily">รับฟรี +3💠</button>
+            </div>
+            <div id="missionList" class="stack-list"></div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- STAGE SELECT / WARP MODAL UI -->
+  <div id="stageModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2>🌀 เลือกด่าน & วาร์ป</h2>
+          <p>ออกเดินทางจากกลางกรุงโตเกียวไปยังด่านที่ต้องการ</p>
+        </div>
+        <button id="btnCloseStage" class="mini-close">✕</button>
+      </div>
+      <div id="stageList" class="stack-list"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
