@@ -1,5 +1,6 @@
 export const MAX_LV = 20;
-export const WORLD_HALF = 18; // Playable arena spans -18..18 on X and Z
+export const WORLD_HALF = 18; // Combat arena spans -18..18
+export const TOKYO_HALF = 28; // Grand Tokyo Metropolis spans -28..28 (56x56!)
 
 export const TIME_PRESETS = {
   day: {

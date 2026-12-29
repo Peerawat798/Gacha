@@ -96,21 +96,23 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 host.appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(44, 4 / 3, 0.5, 120);
+const camera = new THREE.PerspectiveCamera(44, 4 / 3, 0.5, 165);
+camera.position.set(0, 14.5, 21.4);
 
 // Lights
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
-const hemiLight = new THREE.HemisphereLight(0xbbeeff, 0x334155, 0.4);
+const hemiLight = new THREE.HemisphereLight(0xbbeeff, 0x334155, 0.42);
 const sunLight = new THREE.DirectionalLight(0xfff7dc, 1.3);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 2;
-sunLight.shadow.camera.far = 65;
-sunLight.shadow.camera.left = -22;
-sunLight.shadow.camera.right = 22;
-sunLight.shadow.camera.top = 22;
-sunLight.shadow.camera.bottom = -22;
-scene.add(ambientLight, hemiLight, sunLight, sunLight.target);
+sunLight.shadow.camera.far = 75;
+sunLight.shadow.camera.left = -26;
+sunLight.shadow.camera.right = 26;
+sunLight.shadow.camera.top = 26;
+sunLight.shadow.camera.bottom = -26;
+const indoorLight = new THREE.PointLight(0xffffff, 0, 18, 1.35);
+scene.add(ambientLight, hemiLight, sunLight, sunLight.target, indoorLight);
 
 function resizeRenderer() {
   const w = host.clientWidth || 400;
@@ -132,8 +134,8 @@ scene.add(fxGroup);
 
 const player = {
   x: 0,
-  z: 2.5,
-  yaw: 0,
+  z: 9.8,
+  yaw: Math.PI,
   hp: 120,
   sp: 35,
   atkCd: 0,
@@ -151,6 +153,9 @@ let shake = 0;
 let stageKills = 0;
 let spawnTimer = 2;
 let nearStation = null;
+let currentBuilding = null;
+let walkQueue = [];
+let walkArrivalTab = null;
 
 let enemies = [];
 let ores = [];
@@ -164,7 +169,9 @@ function applyTimeOfDay(key) {
   const preset = TIME_PRESETS[key] || TIME_PRESETS.day;
   save.timeOfDay = preset.id;
   scene.background = new THREE.Color(preset.sky);
-  scene.fog = new THREE.FogExp2(preset.fog, preset.id === 'night' ? 0.017 : 0.011);
+  const isCity = save.zone === 'tokyo';
+  const fogDensity = preset.id === 'night' ? (isCity ? 0.0095 : 0.017) : (isCity ? 0.0065 : 0.011);
+  scene.fog = new THREE.FogExp2(preset.fog, fogDensity);
   ambientLight.color.setHex(preset.ambient);
   ambientLight.intensity = preset.ambientInt;
   sunLight.color.setHex(preset.sunColor);
@@ -210,6 +217,9 @@ function enterZone(zoneId) {
     return;
   }
   save.zone = z.id;
+  currentBuilding = null;
+  walkQueue = [];
+  walkArrivalTab = null;
   clearDynamicEntities();
   if (worldData) scene.remove(worldData.group);
   worldData = buildZoneWorld(z);
@@ -217,12 +227,15 @@ function enterZone(zoneId) {
   applyTimeOfDay(save.timeOfDay);
 
   player.x = 0;
-  player.z = z.isSafe ? 2.5 : 11.5;
-  player.yaw = Math.PI; // face north
+  player.z = z.isSafe ? 9.8 : 11.5;
+  player.yaw = Math.PI; // face north toward Fountain & Tokyo Tower
+  camera.position.set(player.x, 14.5, player.z + 11.6);
   isDead = false;
   stageKills = 0;
   el('deadOverlay').classList.add('hidden');
   el('stageModal').classList.add('hidden');
+  const navBar = el('cityNavBar');
+  if (navBar) navBar.classList.toggle('hidden', !z.isSafe);
 
   if (z.isSafe) {
     player.hp = getDerived().maxHp;
@@ -240,9 +253,10 @@ function enterZone(zoneId) {
 }
 
 function findSafeSpot(minDistFromPlayer = 4) {
+  const half = worldData?.halfSize ?? WORLD_HALF;
   for (let tries = 0; tries < 25; tries++) {
-    const x = (Math.random() - 0.5) * (WORLD_HALF * 1.75);
-    const z = (Math.random() - 0.5) * (WORLD_HALF * 1.75);
+    const x = (Math.random() - 0.5) * (half * 1.75);
+    const z = (Math.random() - 0.5) * (half * 1.75);
     if (Math.hypot(x - player.x, z - player.z) < minDistFromPlayer) continue;
     const hitObs = worldData.obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 1.4);
     if (!hitObs) return { x, z };
@@ -565,6 +579,7 @@ const keys = {};
 const joy = { active: false, dx: 0, dy: 0, id: null };
 
 function resolveObstaclePush(ent, r) {
+  if (!worldData) return;
   for (const o of worldData.obstacles) {
     const dx = ent.x - o.x;
     const dz = ent.z - o.z;
@@ -575,8 +590,78 @@ function resolveObstaclePush(ent, r) {
       ent.z = o.z + (dz / dist) * minD;
     }
   }
-  ent.x = Math.max(-WORLD_HALF + 1, Math.min(WORLD_HALF - 1, ent.x));
-  ent.z = Math.max(-WORLD_HALF + 1, Math.min(WORLD_HALF - 1, ent.z));
+  if (worldData.boxObstacles) {
+    for (const b of worldData.boxObstacles) {
+      const cx = Math.max(b.minX, Math.min(ent.x, b.maxX));
+      const cz = Math.max(b.minZ, Math.min(ent.z, b.maxZ));
+      const dx = ent.x - cx;
+      const dz = ent.z - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < r * r) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          ent.x = cx + (dx / dist) * r;
+          ent.z = cz + (dz / dist) * r;
+        } else {
+          const pL = Math.abs(ent.x - b.minX);
+          const pR = Math.abs(b.maxX - ent.x);
+          const pT = Math.abs(ent.z - b.minZ);
+          const pB = Math.abs(b.maxZ - ent.z);
+          const m = Math.min(pL, pR, pT, pB);
+          if (m === pL) ent.x = b.minX - r;
+          else if (m === pR) ent.x = b.maxX + r;
+          else if (m === pT) ent.z = b.minZ - r;
+          else ent.z = b.maxZ + r;
+        }
+      }
+    }
+  }
+  const half = worldData.halfSize ?? WORLD_HALF;
+  ent.x = Math.max(-half + 1, Math.min(half - 1, ent.x));
+  ent.z = Math.max(-half + 1, Math.min(half - 1, ent.z));
+}
+
+function startCityAutoWalk(buildingId) {
+  if (save.zone !== 'tokyo' || !worldData) return;
+  const target = worldData.buildings.find(b => b.id === buildingId);
+  if (!target) return;
+
+  const pts = [];
+  // If currently inside a different building, step out through its door onto the sidewalk first!
+  if (currentBuilding && currentBuilding.id !== buildingId) {
+    const outX = currentBuilding.doorX + (currentBuilding.doorX > currentBuilding.cx ? 1.8 : currentBuilding.doorX < currentBuilding.cx ? -1.8 : 0);
+    const outZ = currentBuilding.doorZ + (currentBuilding.doorZ > currentBuilding.cz ? 1.8 : 0);
+    pts.push({ x: outX, z: outZ });
+    pts.push({ x: 0, z: outZ > 5 ? 11.4 : -2.2 });
+  } else if (!currentBuilding) {
+    // Route safely around the central fountain at (0, 5.6)
+    const needNorth = target.cz < 4;
+    if (needNorth && player.z > 3.5) {
+      pts.push({ x: player.x >= 0 ? 4.8 : -4.8, z: 5.6 });
+      pts.push({ x: 0, z: -2.2 });
+    } else if (!needNorth && player.z < 7.5) {
+      pts.push({ x: player.x >= 0 ? 4.8 : -4.8, z: 5.6 });
+      pts.push({ x: 0, z: 11.4 });
+    }
+  }
+
+  // Approach target doorway from the sidewalk, then walk inside to the main station!
+  const preX = target.doorX + (target.doorX < target.cx ? -1.8 : target.doorX > target.cx ? 1.8 : 0);
+  const preZ = target.doorZ + (target.doorZ > target.cz ? 2.0 : 0);
+  pts.push({ x: preX, z: preZ });
+
+  const destMap = {
+    summon_hall: { x: 14.6, z: -2.2, tab: 'gacha' },
+    rider_lab: { x: -14.6, z: -2.2, tab: 'craft' },
+    warp_station: { x: 0, z: -16.8, tab: 'stageModal' },
+    rider_cafe: { x: -12.4, z: 15.6, tab: 'missions' },
+    rider_hall: { x: 13.8, z: 17.0, tab: 'drivers' }
+  };
+  const dest = destMap[buildingId] || { x: target.cx, z: target.cz, tab: null };
+  pts.push({ x: dest.x, z: dest.z });
+  walkQueue = pts;
+  walkArrivalTab = dest.tab;
+  showToast(`🚶 กำลังเดินเข้าสู่ ${target.icon} ${target.name}...`);
 }
 
 function update(dt) {
@@ -590,13 +675,35 @@ function update(dt) {
     if (cutinTimer <= 0) el('cutinBanner').classList.add('hidden');
   }
 
-  // Animate World Stations & Ores
+  // Animate World Stations, Ores & Enterable Tokyo Buildings (Doors + X-Ray Roof Cutaway)
   if (worldData) {
     for (const st of worldData.stations) {
-      st.mesh.glowRing.rotation.z += dt * 1.4;
-      st.mesh.prop.rotation.y += dt * 1.1;
+      if (st.mesh?.glowRing) st.mesh.glowRing.rotation.z += dt * 1.4;
+      if (st.mesh?.prop) st.mesh.prop.rotation.y += dt * 1.1;
+    }
+    if (worldData.updateWorld) {
+      const insideBld = worldData.updateWorld(clockTime, dt, player.x, player.z);
+      if (insideBld !== currentBuilding) {
+        currentBuilding = insideBld;
+        if (insideBld) {
+          showToast(`🏢 เข้าสู่อาคาร: ${insideBld.icon} ${insideBld.name}`);
+        }
+        document.querySelectorAll('[data-goto]').forEach(btn => {
+          btn.classList.toggle('inside', insideBld && btn.getAttribute('data-goto') === insideBld.id);
+        });
+      }
     }
   }
+
+  // Smooth Dynamic Indoor PointLight
+  if (currentBuilding) {
+    indoorLight.position.set(currentBuilding.cx, 3.8, currentBuilding.cz);
+    indoorLight.color.setHex(currentBuilding.lightColor || 0xffffff);
+    indoorLight.intensity += (2.15 - indoorLight.intensity) * Math.min(1, dt * 8);
+  } else {
+    indoorLight.intensity += (0 - indoorLight.intensity) * Math.min(1, dt * 8);
+  }
+
   for (const o of ores) {
     o.mesh.crystal.rotation.y += dt * 1.8;
     o.mesh.crystal.position.y = 0.82 + Math.sin(clockTime * 3 + o.x) * 0.08;
@@ -608,6 +715,30 @@ function update(dt) {
 
     let mx = joy.dx + ((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
     let mz = joy.dy + ((keys.down ? 1 : 0) - (keys.up ? 1 : 0));
+
+    // Cancel city auto-walk immediately if user touches joystick or keyboard!
+    let isCityJogging = false;
+    if (Math.hypot(mx, mz) > 0.1 || joy.active) {
+      walkQueue = [];
+      walkArrivalTab = null;
+    } else if (walkQueue.length > 0) {
+      isCityJogging = true;
+      const wp = walkQueue[0];
+      const dx = wp.x - player.x;
+      const dz = wp.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.75) {
+        walkQueue.shift();
+        if (walkQueue.length === 0 && walkArrivalTab) {
+          if (walkArrivalTab === 'stageModal') openStageModal();
+          else switchTab(walkArrivalTab, true);
+          walkArrivalTab = null;
+        }
+      } else {
+        mx = dx / dist;
+        mz = dz / dist;
+      }
+    }
 
     // AUTO Mode (Unlocked ONLY at MAX LV 20 or DEV!)
     if (autoPlay && isAutoUnlocked() && !z.isSafe) {
@@ -639,8 +770,9 @@ function update(dt) {
     if (player.moving) {
       mx /= Math.max(1, len);
       mz /= Math.max(1, len);
-      player.x += mx * d.speed * dt;
-      player.z += mz * d.speed * dt;
+      const moveSpd = d.speed * (isCityJogging ? 1.38 : 1);
+      player.x += mx * moveSpd * dt;
+      player.z += mz * moveSpd * dt;
       const targetYaw = Math.atan2(mx, mz);
       let diff = targetYaw - player.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
@@ -648,7 +780,7 @@ function update(dt) {
       player.yaw += diff * Math.min(1, dt * 14);
       player.anim += dt * 13;
     }
-    resolveObstaclePush(player, 0.58);
+    resolveObstaclePush(player, 0.54);
 
     // Animate 3D Chibi Rider
     if (riderRig) {
@@ -678,13 +810,17 @@ function update(dt) {
     // Station proximity prompt
     nearStation = null;
     if (worldData) {
+      let bestDist = 999;
       for (const st of worldData.stations) {
-        if (Math.hypot(st.x - player.x, st.z - player.z) < st.r) {
+        const sd = Math.hypot(st.x - player.x, st.z - player.z);
+        if (sd < st.r && sd < bestDist) {
+          bestDist = sd;
           nearStation = st;
-          if (st.action === 'heal' && player.hp < d.maxHp) {
+          if (st.action === 'heal' && (player.hp < d.maxHp || player.sp < 100)) {
             player.hp = d.maxHp;
+            player.sp = 100;
             sfx.heal();
-            addPopup3D(player.x, 2.2, player.z, 'HP เต็ม!', '#34d399');
+            addPopup3D(player.x, 2.2, player.z, 'HP & SP เต็ม!', '#34d399');
           }
         }
       }
@@ -804,13 +940,15 @@ function update(dt) {
   }
   rings = rings.filter(r => r.life > 0);
 
-  // Locked Top-Down Angled 3D Camera smoothly tracking the Chibi Rider
+  // Locked Top-Down Angled 3D Camera (Smoothly zooms closer when inside a Tokyo building!)
   const sx = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
   const sz = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
+  const wantCamY = currentBuilding ? 10.4 : (save.zone === 'tokyo' ? 14.6 : 13.8);
+  const wantCamZOff = currentBuilding ? 8.1 : (save.zone === 'tokyo' ? 11.8 : 11.2);
   const targetCamX = player.x + sx;
-  const targetCamZ = player.z + 11.2 + sz;
+  const targetCamZ = player.z + wantCamZOff + sz;
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 8);
-  camera.position.y = 13.8;
+  camera.position.y += (wantCamY - camera.position.y) * Math.min(1, dt * 6);
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 8);
   camera.lookAt(player.x, 0.85, player.z - 0.6);
 
@@ -888,7 +1026,9 @@ function updateHUD() {
   el('hdrGold').textContent = `${save.gold}G`;
   el('hdrCrystal').textContent = `💠${save.crystals}`;
 
-  el('hudZone').textContent = `${z.icon} ${z.name}`;
+  el('hudZone').textContent = currentBuilding
+    ? `${currentBuilding.icon} ${currentBuilding.name}`
+    : `${z.icon} ${z.name}`;
   el('hudHpText').textContent = `${Math.max(0, Math.round(player.hp))}/${d.maxHp}`;
   el('hudHpBar').style.width = `${Math.max(0, Math.min(100, (player.hp / d.maxHp) * 100))}%`;
   el('hudSpText').textContent = `${Math.floor(player.sp)}%`;
@@ -1122,6 +1262,11 @@ function pullGacha(count, cost) {
     }
   }
   sfx.gacha(gotSSR);
+  const fxX = currentBuilding?.id === 'summon_hall' ? 15.4 : player.x;
+  const fxZ = currentBuilding?.id === 'summon_hall' ? -2.2 : player.z;
+  spawnRing(fxX, fxZ, gotSSR ? 0xfbbf24 : 0x38bdf8, gotSSR ? 6.8 : 3.8);
+  if (gotSSR) shake = 0.24;
+  addPopup3D(fxX, 2.5, fxZ, gotSSR ? '★ SSR SUMMON! ★' : '✨ SUMMON!', gotSSR ? '#fde047' : '#7dd3fc');
   el('gachaResultsBox').classList.remove('hidden');
   el('gachaResultsGrid').innerHTML = res.map(x => `<div class="res-chip ${x.rarity}">${x.txt}</div>`).join('');
   persist(); updateAllUI();
@@ -1130,12 +1275,27 @@ function pullGacha(count, cost) {
 // ============================================================
 // 7. INPUT & BUTTON BINDINGS
 // ============================================================
-function switchTab(tab) {
+function switchTab(tab, fromAutoWalk = false) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === tab));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `tab-${tab}`));
   updateAllUI();
+
+  if (!fromAutoWalk && save.zone === 'tokyo') {
+    const tabToBld = {
+      gacha: 'summon_hall',
+      craft: 'rider_lab',
+      missions: 'rider_cafe',
+      drivers: 'rider_hall',
+      stats: 'rider_hall'
+    };
+    const targetBld = tabToBld[tab];
+    if (targetBld && currentBuilding?.id !== targetBld) {
+      startCityAutoWalk(targetBld);
+    }
+  }
 }
 document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => switchTab(b.getAttribute('data-tab')));
+document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => startCityAutoWalk(b.getAttribute('data-goto')));
 
 // Analog Joystick
 const jz = el('joyZone'), jk = el('joyKnob');
