@@ -3,6 +3,7 @@ import { MAX_LV, WORLD_HALF, TIME_PRESETS, DRIVERS, ZONES, CRAFT_ITEMS, MISSIONS
 import { createSFX } from './audio.js';
 import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createDropMesh } from './models.js';
 import { buildZoneWorld } from './world.js';
+import { updateAssetGlowForTime } from './assetLoader.js';
 
 const el = id => document.getElementById(id);
 const SAVE_KEY = 'henshin_3d_tokyo_v1';
@@ -182,6 +183,7 @@ function applyTimeOfDay(key) {
     for (const lp of worldData.lampLights) lp.intensity = preset.lampIntensity;
     for (const wm of worldData.winMats) wm.emissiveIntensity = preset.id === 'night' ? 1.15 : preset.id === 'sunset' ? 0.55 : 0.15;
   }
+  updateAssetGlowForTime(preset.id);
 
   el('btnTime').textContent = `${preset.icon} ${preset.label}`;
   persist();
@@ -227,8 +229,8 @@ function enterZone(zoneId) {
   applyTimeOfDay(save.timeOfDay);
 
   player.x = 0;
-  player.z = z.isSafe ? 9.8 : 11.5;
-  player.yaw = Math.PI; // face north toward Fountain & Tokyo Tower
+  player.z = z.isSafe ? 7.2 : 11.5;
+  player.yaw = Math.PI; // face north straight down Tokyo Boulevard toward 13_Glass tower!
   camera.position.set(player.x, 14.5, player.z + 11.6);
   isDead = false;
   stageKills = 0;
@@ -552,8 +554,9 @@ function triggerStation(st) {
     sfx.heal();
     spawnRing(player.x, player.z, 0x10b981, 2.6);
     addPopup3D(player.x, 2.2, player.z, 'FULL HP & SP!', '#34d399');
+    if (st.tab) switchTab(st.tab, true);
   } else if (st.tab) {
-    switchTab(st.tab);
+    switchTab(st.tab, true);
   }
 }
 
@@ -626,42 +629,28 @@ function startCityAutoWalk(buildingId) {
   const target = worldData.buildings.find(b => b.id === buildingId);
   if (!target) return;
 
-  const pts = [];
-  // If currently inside a different building, step out through its door onto the sidewalk first!
-  if (currentBuilding && currentBuilding.id !== buildingId) {
-    const outX = currentBuilding.doorX + (currentBuilding.doorX > currentBuilding.cx ? 1.8 : currentBuilding.doorX < currentBuilding.cx ? -1.8 : 0);
-    const outZ = currentBuilding.doorZ + (currentBuilding.doorZ > currentBuilding.cz ? 1.8 : 0);
-    pts.push({ x: outX, z: outZ });
-    pts.push({ x: 0, z: outZ > 5 ? 11.4 : -2.2 });
-  } else if (!currentBuilding) {
-    // Route safely around the central fountain at (0, 5.6)
-    const needNorth = target.cz < 4;
-    if (needNorth && player.z > 3.5) {
-      pts.push({ x: player.x >= 0 ? 4.8 : -4.8, z: 5.6 });
-      pts.push({ x: 0, z: -2.2 });
-    } else if (!needNorth && player.z < 7.5) {
-      pts.push({ x: player.x >= 0 ? 4.8 : -4.8, z: 5.6 });
-      pts.push({ x: 0, z: 11.4 });
-    }
-  }
-
-  // Approach target doorway from the sidewalk, then walk inside to the main station!
-  const preX = target.doorX + (target.doorX < target.cx ? -1.8 : target.doorX > target.cx ? 1.8 : 0);
-  const preZ = target.doorZ + (target.doorZ > target.cz ? 2.0 : 0);
-  pts.push({ x: preX, z: preZ });
-
   const destMap = {
-    summon_hall: { x: 14.6, z: -2.2, tab: 'gacha' },
-    rider_lab: { x: -14.6, z: -2.2, tab: 'craft' },
-    warp_station: { x: 0, z: -16.8, tab: 'stageModal' },
-    rider_cafe: { x: -12.4, z: 15.6, tab: 'missions' },
-    rider_hall: { x: 13.8, z: 17.0, tab: 'drivers' }
+    summon_hall: { x: 8.6, z: -7.2, tab: 'gacha' },
+    rider_lab: { x: -8.6, z: -7.2, tab: 'craft' },
+    warp_station: { x: 0, z: -14.8, tab: 'stageModal' },
+    rider_cafe: { x: -8.4, z: 14.2, tab: 'missions' },
+    rider_hall: { x: 8.4, z: 14.2, tab: 'drivers' }
   };
   const dest = destMap[buildingId] || { x: target.cx, z: target.cz, tab: null };
+
+  const pts = [];
+  // Route smoothly down the clear central Tokyo Boulevard (x = 0), then turn onto the slate plaza!
+  if (Math.abs(player.x) > 4.2) {
+    pts.push({ x: 0, z: player.z });
+  }
+  if (Math.abs(dest.z - player.z) > 2.0) {
+    pts.push({ x: 0, z: dest.z });
+  }
   pts.push({ x: dest.x, z: dest.z });
+
   walkQueue = pts;
   walkArrivalTab = dest.tab;
-  showToast(`🚶 กำลังเดินเข้าสู่ ${target.icon} ${target.name}...`);
+  showToast(`🚶 กำลังเดินไปยัง ${target.icon} ${target.name}...`);
 }
 
 function update(dt) {
@@ -675,34 +664,17 @@ function update(dt) {
     if (cutinTimer <= 0) el('cutinBanner').classList.add('hidden');
   }
 
-  // Animate World Stations, Ores & Enterable Tokyo Buildings (Doors + X-Ray Roof Cutaway)
+  // Animate World Stations, Ores & Tokyo Boulevard Citizens/Petals
   if (worldData) {
     for (const st of worldData.stations) {
       if (st.mesh?.glowRing) st.mesh.glowRing.rotation.z += dt * 1.4;
       if (st.mesh?.prop) st.mesh.prop.rotation.y += dt * 1.1;
     }
     if (worldData.updateWorld) {
-      const insideBld = worldData.updateWorld(clockTime, dt, player.x, player.z);
-      if (insideBld !== currentBuilding) {
-        currentBuilding = insideBld;
-        if (insideBld) {
-          showToast(`🏢 เข้าสู่อาคาร: ${insideBld.icon} ${insideBld.name}`);
-        }
-        document.querySelectorAll('[data-goto]').forEach(btn => {
-          btn.classList.toggle('inside', insideBld && btn.getAttribute('data-goto') === insideBld.id);
-        });
-      }
+      currentBuilding = worldData.updateWorld(clockTime, dt, player.x, player.z);
     }
   }
-
-  // Smooth Dynamic Indoor PointLight
-  if (currentBuilding) {
-    indoorLight.position.set(currentBuilding.cx, 3.8, currentBuilding.cz);
-    indoorLight.color.setHex(currentBuilding.lightColor || 0xffffff);
-    indoorLight.intensity += (2.15 - indoorLight.intensity) * Math.min(1, dt * 8);
-  } else {
-    indoorLight.intensity += (0 - indoorLight.intensity) * Math.min(1, dt * 8);
-  }
+  indoorLight.intensity = 0;
 
   for (const o of ores) {
     o.mesh.crystal.rotation.y += dt * 1.8;
@@ -770,7 +742,7 @@ function update(dt) {
     if (player.moving) {
       mx /= Math.max(1, len);
       mz /= Math.max(1, len);
-      const moveSpd = d.speed * (isCityJogging ? 1.38 : 1);
+      const moveSpd = d.speed * (isCityJogging ? 1.45 : 1);
       player.x += mx * moveSpd * dt;
       player.z += mz * moveSpd * dt;
       const targetYaw = Math.atan2(mx, mz);
@@ -782,9 +754,10 @@ function update(dt) {
     }
     resolveObstaclePush(player, 0.54);
 
-    // Animate 3D Chibi Rider
+    // Animate 3D Chibi Rider (with smooth elevation on raised Tokyo Slate Sidewalks!)
     if (riderRig) {
-      riderRig.root.position.set(player.x, 0, player.z);
+      const groundY = save.zone === 'tokyo' && (Math.abs(player.x) > 4.4 || player.z < -12.6) ? 0.12 : 0.02;
+      riderRig.root.position.set(player.x, groundY, player.z);
       riderRig.root.rotation.y = player.yaw;
       riderRig.root.visible = !(player.invuln > 0 && Math.floor(clockTime * 18) % 2 === 0);
 
