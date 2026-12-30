@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>HENSHIN CRAFT 3D — ไรเดอร์โตเกียว</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23e11d48'/%3E%3Cellipse cx='22' cy='32' rx='11' ry='13' fill='%23ffd166'/%3E%3Cellipse cx='42' cy='32' rx='11' ry='13' fill='%23ffd166'/%3E%3Ccircle cx='32' cy='18' r='4' fill='%23ffffff'/%3E%3C/svg%3E" />
-  <script type="module" crossorigin src="./assets/index-CdIj0UP8.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-hT9ocHN9.css">
+  <script type="module" crossorigin src="./assets/index-DhigbG5m.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-w_tJ0C_5.css">
 </head>
 <body>
   <!-- FULLSCREEN LOADING OVERLAY (Waits for 100% of 3D Models & Textures) -->
@@ -51,6 +51,7 @@
 
       <div class="top-actions">
         <button id="btnTime" class="icon-btn" title="เปลี่ยนเวลา (กลางวัน / เย็น / กลางคืน)">☀️ กลางวัน</button>
+        <button id="btnTowerTop" class="icon-btn gold-btn" title="หอคอยไรเดอร์ 12 ชั้น">🗼 หอคอย</button>
         <button id="btnWarpTop" class="icon-btn accent" title="เลือกด่าน / วาร์ป">🌀 ด่าน</button>
         <button id="btnAuto" class="icon-btn" title="โหมดออโต้ (ปลดล็อกที่ LV 20 MAX)">🔒 AUTO</button>
         <button id="btnDev" class="icon-btn dev-btn" title="โหมดนักพัฒนา">DEV</button>
@@ -93,6 +94,11 @@
               <div class="exp-row"><span>EXP</span><div class="bar-track xs"><div id="hudExpBar" class="bar-fill exp"></div></div></div>
             </div>
 
+            <div id="towerHud" class="tower-hud hidden">
+              <div id="towerFloorTxt" class="tower-floor-txt">🗼 ชั้น 1 / 12</div>
+              <div id="towerRemainTxt" class="tower-remain-txt">มอนเหลือ: 5 ตัว</div>
+            </div>
+
             <div class="hud-right">
               <div id="hudZone" class="zone-pill">🗼 กลางกรุงโตเกียว</div>
               <div id="buffPill" class="buff-pill hidden"></div>
@@ -101,6 +107,12 @@
                 <div class="bar-track"><div id="bossHpBar" class="bar-fill boss"></div></div>
               </div>
             </div>
+          </div>
+
+          <!-- Tactical Radar Minimap (Visible in huge 108x108 farming zones & Tower!) -->
+          <div id="radarBox" class="radar-box hidden">
+            <canvas id="radarCanvas" width="96" height="96"></canvas>
+            <div class="radar-lbl" id="radarLbl">เรดาร์ด่าน</div>
           </div>
 
           <!-- Henshin / Skill Cut-in -->
@@ -127,6 +139,7 @@
         <div id="cityNavBar" class="city-nav-bar">
           <span class="city-nav-lbl">🏙️ ไปโซน:</span>
           <button data-goto="summon_hall" class="city-chip highlight">🎰 โซน Summon</button>
+          <button id="btnCityTowerChip" class="city-chip gold-chip">🗼 หอคอย 12 ชั้น</button>
           <button data-goto="rider_lab" class="city-chip">🛠️ โรงช่างคราฟต์</button>
           <button data-goto="warp_station" class="city-chip">🌀 ลานวาร์ปด่าน</button>
           <button data-goto="rider_cafe" class="city-chip">🍜 ราเมน & คาเฟ่</button>
@@ -248,11 +261,46 @@
       <div class="modal-head">
         <div>
           <h2>🌀 เลือกด่าน & วาร์ป</h2>
-          <p>ออกเดินทางจากกลางกรุงโตเกียวไปยังด่านที่ต้องการ</p>
+          <p>ออกเดินทางจากกลางกรุงโตเกียวไปยังด่านฟาร์มใหญ่หรือหอคอย 12 ชั้น</p>
         </div>
         <button id="btnCloseStage" class="mini-close">✕</button>
       </div>
       <div id="stageList" class="stack-list"></div>
+    </div>
+  </div>
+
+  <!-- 12-FLOOR RIDER BATTLE TOWER MODAL -->
+  <div id="towerModal" class="modal-backdrop hidden">
+    <div class="modal-card tower-modal-card">
+      <div class="modal-head">
+        <div>
+          <h2>🗼 หอคอยไรเดอร์ 12 ชั้น</h2>
+          <p id="towerBestSub">สถิติสูงสุด: ยังไม่เคยพิชิต • เคลียร์แต่ละชั้นเปิดหีบสุ่มของดี!</p>
+        </div>
+        <button id="btnCloseTower" class="mini-close">✕</button>
+      </div>
+      <div class="tower-info-strip">
+        <span>🎁 ทุกชั้น: หีบสุ่มของดี</span>
+        <span>👹 บอส: ชั้น 4 / 8 / 12</span>
+        <span>🌟 ชั้น 12: แจ็กพอต SSR!</span>
+      </div>
+      <div id="towerFloorGrid" class="tower-floor-grid"></div>
+    </div>
+  </div>
+
+  <!-- TOWER RANDOM LOOT CHEST REWARD MODAL -->
+  <div id="towerLootModal" class="modal-backdrop hidden">
+    <div class="modal-card loot-modal-card">
+      <div class="loot-header">
+        <div class="loot-badge" id="lootBadge">🎁 เคลียร์ชั้นสำเร็จ!</div>
+        <h2 id="lootTitle">หีบสมบัติชั้น 1</h2>
+        <p id="lootSub">สุ่มรางวัลพิเศษจากหอคอยไรเดอร์เรียบร้อย!</p>
+      </div>
+      <div id="lootRewardsList" class="loot-grid"></div>
+      <div class="loot-actions">
+        <button id="btnTowerNextFloor" class="btn-gold">🔼 ขึ้นชั้นถัดไป!</button>
+        <button id="btnTowerBackCity" class="small-btn">🗼 กลับโตเกียว</button>
+      </div>
     </div>
   </div>
 

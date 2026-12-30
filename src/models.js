@@ -335,15 +335,15 @@ export function createChibiRider(driver) {
 }
 
 /**
- * Chunky 3D Chibi Kaijin Enemies & Bosses
+ * Chunky 3D Chibi Kaijin Enemies, Pack Elites & Bosses
  */
-export function createEnemyMesh(kind, isBoss = false) {
+export function createEnemyMesh(kind, isBoss = false, isElite = false) {
   const root = new THREE.Group();
-  const s = isBoss ? 1.85 : 1.0;
+  const s = isBoss ? 1.9 : isElite ? 1.32 : 1.0;
 
   const shadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.58 * s, 14),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.025;
@@ -354,13 +354,13 @@ export function createEnemyMesh(kind, isBoss = false) {
   root.add(body);
 
   let mainMat;
-  if (kind === 'beetle') mainMat = stdMat(0x15803d, { roughness: 0.28, metalness: 0.42 });
-  else if (kind === 'drone') mainMat = stdMat(0x4338ca, { roughness: 0.22, metalness: 0.68 });
-  else if (isBoss) mainMat = stdMat(0x881337, { roughness: 0.28, metalness: 0.52 });
-  else mainMat = stdMat(0x374151, { roughness: 0.5, metalness: 0.25 });
+  if (kind === 'beetle') mainMat = stdMat(isElite ? 0x047857 : 0x15803d, { roughness: 0.28, metalness: 0.45 });
+  else if (kind === 'drone') mainMat = stdMat(isElite ? 0x6d28d9 : 0x4338ca, { roughness: 0.22, metalness: 0.68 });
+  else if (isBoss) mainMat = stdMat(0x881337, { roughness: 0.26, metalness: 0.56 });
+  else mainMat = stdMat(isElite ? 0x7c2d12 : 0x374151, { roughness: 0.48, metalness: 0.28 });
 
-  const eyeColor = kind === 'drone' ? 0x38bdf8 : isBoss ? 0xfacc15 : 0xef4444;
-  const eyeMat = stdMat(eyeColor, { emissive: eyeColor, emissiveIntensity: 1.1 });
+  const eyeColor = kind === 'drone' ? 0x38bdf8 : isBoss ? 0xfacc15 : isElite ? 0xfb923c : 0xef4444;
+  const eyeMat = stdMat(eyeColor, { emissive: eyeColor, emissiveIntensity: 1.15 });
 
   if (kind === 'drone') {
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), mainMat);
@@ -386,8 +386,8 @@ export function createEnemyMesh(kind, isBoss = false) {
     rEye.position.x = 0.18;
     body.add(torso, head, lEye, rEye);
 
-    if (kind === 'beetle' || isBoss) {
-      const hMat = stdMat(isBoss ? 0xfacc15 : 0x84cc16, { roughness: 0.2, metalness: 0.55 });
+    if (kind === 'beetle' || isBoss || isElite) {
+      const hMat = stdMat(isBoss ? 0xfacc15 : isElite ? 0xf97316 : 0x84cc16, { roughness: 0.2, metalness: 0.55 });
       const lHorn = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 6), hMat);
       lHorn.position.set(-0.32, 1.78, 0.08);
       lHorn.rotation.z = 0.38;
@@ -396,8 +396,11 @@ export function createEnemyMesh(kind, isBoss = false) {
       rHorn.rotation.z = -0.38;
       body.add(lHorn, rHorn);
     }
-    if (isBoss) {
-      const aura = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 6, 20), eyeMat);
+    if (isBoss || isElite) {
+      const aura = new THREE.Mesh(
+        new THREE.TorusGeometry(isBoss ? 0.78 : 0.65, 0.055, 6, 22),
+        stdMat(isBoss ? 0xfacc15 : 0xf97316, { emissive: isBoss ? 0xfacc15 : 0xf97316, emissiveIntensity: 1.25 })
+      );
       aura.rotation.x = Math.PI / 2;
       aura.position.y = 0.14;
       body.add(aura);
@@ -410,36 +413,97 @@ export function createEnemyMesh(kind, isBoss = false) {
 export function createOreMesh(color) {
   const g = new THREE.Group();
   const base = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.58, 0),
-    stdMat(0x334155, { roughness: 0.78 })
+    new THREE.DodecahedronGeometry(0.62, 0),
+    stdMat(0x334155, { roughness: 0.85, metalness: 0.15 })
   );
   base.position.y = 0.32;
   base.castShadow = true;
   const crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.44, 0),
-    stdMat(color, { emissive: color, emissiveIntensity: 0.72, roughness: 0.18, metalness: 0.45 })
+    new THREE.OctahedronGeometry(0.46, 0),
+    stdMat(color, { emissive: color, emissiveIntensity: 0.82, roughness: 0.18, metalness: 0.48 })
   );
-  crystal.position.set(0, 0.82, 0);
+  crystal.position.set(0, 0.84, 0);
   crystal.castShadow = true;
-  g.add(base, crystal);
+  const shard = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    stdMat(color, { emissive: color, emissiveIntensity: 0.75, roughness: 0.2 })
+  );
+  shard.position.set(0.36, 0.52, 0.22);
+  shard.rotation.z = -0.45;
+  g.add(base, crystal, shard);
   return { group: g, crystal };
 }
 
 export function createCrateMesh() {
   const g = new THREE.Group();
   const box = new THREE.Mesh(
-    new THREE.BoxGeometry(0.92, 0.8, 0.92),
-    stdMat(0xb45309, { roughness: 0.55 })
+    new THREE.BoxGeometry(0.96, 0.82, 0.96),
+    stdMat(0x92400e, { roughness: 0.72, metalness: 0.08 })
   );
-  box.position.y = 0.4;
+  box.position.y = 0.41;
   box.castShadow = true;
   const trim = new THREE.Mesh(
-    new THREE.BoxGeometry(0.98, 0.15, 0.98),
-    stdMat(0xfbbf24, { metalness: 0.65, roughness: 0.24, emissive: 0xd97706, emissiveIntensity: 0.3 })
+    new THREE.BoxGeometry(1.02, 0.15, 1.02),
+    stdMat(0xfbbf24, { metalness: 0.7, roughness: 0.22, emissive: 0xd97706, emissiveIntensity: 0.35 })
   );
-  trim.position.y = 0.5;
-  g.add(box, trim);
+  trim.position.y = 0.52;
+  const lock = new THREE.Mesh(
+    new THREE.BoxGeometry(0.22, 0.22, 0.14),
+    stdMat(0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 1.0 })
+  );
+  lock.position.set(0, 0.52, 0.48);
+  g.add(box, trim, lock);
   return g;
+}
+
+export function createTowerChestMesh(isBossChest = false) {
+  const g = new THREE.Group();
+  const primary = isBossChest ? 0xfbbf24 : 0x38bdf8;
+  const bodyCol = isBossChest ? 0x7c2d12 : 0x1e293b;
+
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(1.45, 0.82, 1.05),
+    stdMat(bodyCol, { roughness: 0.35, metalness: 0.55 })
+  );
+  base.position.y = 0.45;
+  base.castShadow = true;
+
+  const lid = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.52, 0.52, 1.46, 12, 1, false, 0, Math.PI),
+    stdMat(bodyCol, { roughness: 0.3, metalness: 0.6 })
+  );
+  lid.rotation.z = Math.PI / 2;
+  lid.position.y = 0.86;
+
+  const band1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.92, 1.12),
+    stdMat(primary, { emissive: primary, emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.2 })
+  );
+  band1.position.set(-0.44, 0.52, 0);
+  const band2 = band1.clone();
+  band2.position.x = 0.44;
+
+  const gem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    stdMat(0xfef08a, { emissive: primary, emissiveIntensity: 1.6 })
+  );
+  gem.position.set(0, 0.72, 0.56);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.35, 0.07, 8, 28),
+    stdMat(primary, { emissive: primary, emissiveIntensity: 1.4 })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.1;
+
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.95, 5.2, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beam.position.y = 2.7;
+
+  g.add(base, lid, band1, band2, gem, ring, beam);
+  return { group: g, gem, ring, beam };
 }
 
 export function createDropMesh(kind) {
@@ -450,15 +514,18 @@ export function createDropMesh(kind) {
     scrap: 0x94a3b8,
     bio: 0x22c55e,
     volt: 0xfde047,
-    gem: 0x818cf8
+    gem: 0x818cf8,
+    heal: 0x34d399
   };
   const col = colorMap[kind] ?? 0xffffff;
   const geo = kind === 'gold'
-    ? new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10)
-    : new THREE.OctahedronGeometry(0.26, 0);
+    ? new THREE.CylinderGeometry(0.26, 0.26, 0.11, 10)
+    : kind === 'heal'
+      ? new THREE.SphereGeometry(0.25, 10, 8)
+      : new THREE.OctahedronGeometry(0.28, 0);
   const mesh = new THREE.Mesh(
     geo,
-    stdMat(col, { emissive: col, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.4 })
+    stdMat(col, { emissive: col, emissiveIntensity: 0.85, roughness: 0.18, metalness: 0.4 })
   );
   mesh.position.y = 0.45;
   return mesh;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { MAX_LV, WORLD_HALF, TIME_PRESETS, DRIVERS, ZONES, CRAFT_ITEMS, MISSIONS, MAT_META } from './data.js';
+import { MAX_LV, WORLD_HALF, TIME_PRESETS, DRIVERS, ZONES, TOWER_FLOORS, CRAFT_ITEMS, MISSIONS, MAT_META } from './data.js';
 import { createSFX } from './audio.js';
-import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createDropMesh } from './models.js';
+import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createTowerChestMesh, createDropMesh } from './models.js';
 import { buildZoneWorld } from './world.js';
 import { updateAssetGlowForTime, beginLoadBatch, waitForLoadBatch, clearWorldAssetInstances } from './assetLoader.js';
 
@@ -30,6 +30,7 @@ function defaultSave() {
     kills: 0,
     bossKills: 0,
     crafts: 0,
+    towerBestFloor: 0,
     claimedMissions: [],
     lastDaily: '',
     devMode: false,
@@ -254,22 +255,39 @@ function clearDynamicEntities() {
   rings = [];
 }
 
-async function enterZone(zoneId) {
+let towerState = { floor: 1, cleared: false, chest: null, chestOpened: false };
+let campRespawnTimers = {};
+
+function clearTowerChest() {
+  if (towerState.chest && towerState.chest.group?.parent) {
+    towerState.chest.group.parent.remove(towerState.chest.group);
+  }
+  towerState.chest = null;
+}
+
+async function enterZone(zoneId, opts = {}) {
   const z = getZone(zoneId);
-  if (!z.isSafe && save.lv < z.reqLv && !save.devMode) {
+  if (!z.isSafe && !z.isTower && save.lv < z.reqLv && !save.devMode) {
     showToast(`🔒 ต้องมีอย่างน้อย LV ${z.reqLv} เพื่อเข้า "${z.name}"`);
     return;
   }
 
+  const floorNum = z.isTower ? Math.max(1, Math.min(12, opts.towerFloor || 1)) : 1;
   const myToken = ++zoneLoadToken;
   isLoading = true;
   el('stageModal').classList.add('hidden');
-  showLoadingOverlay(z);
+  el('towerModal')?.classList.add('hidden');
+  el('towerLootModal')?.classList.add('hidden');
+  showLoadingOverlay(z.isTower ? { icon: '🗼', name: `หอคอยไรเดอร์ ชั้น ${floorNum} / 12` } : z);
 
   save.zone = z.id;
   currentBuilding = null;
   walkQueue = [];
   walkArrivalTab = null;
+  campRespawnTimers = {};
+  clearTowerChest();
+  towerState = { floor: floorNum, cleared: false, chest: null, chestOpened: false };
+
   clearDynamicEntities();
   clearWorldAssetInstances();
   if (worldData) scene.remove(worldData.group);
@@ -284,20 +302,27 @@ async function enterZone(zoneId) {
     );
   });
 
-  worldData = buildZoneWorld(z);
+  worldData = buildZoneWorld(z, floorNum);
   scene.add(worldData.group);
-  applyTimeOfDay(save.timeOfDay);
+
+  if (z.isTower && worldData.towerFloorCfg) {
+    applyTimeOfDay(worldData.towerFloorCfg.sky || 'night');
+  } else {
+    applyTimeOfDay(save.timeOfDay);
+  }
 
   player.x = 0;
-  player.z = z.isSafe ? 14.5 : 11.5;
-  player.yaw = Math.PI; // face north across Shibuya Scramble Crossing straight toward 13_Glass!
+  player.z = z.isSafe ? 14.5 : z.isTower ? 11.5 : 38.0;
+  player.yaw = Math.PI;
   if (riderRig) {
     const gy = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
     riderRig.root.position.set(player.x, gy, player.z);
     riderRig.root.rotation.y = player.yaw;
   }
-  camera.position.set(player.x, z.isSafe ? 16.4 : 13.8, player.z + (z.isSafe ? 14.0 : 11.2));
-  camera.lookAt(player.x, 1.0, player.z - (z.isSafe ? 1.6 : 0.6));
+  const camY = z.isSafe ? 16.4 : z.isTower ? 14.4 : 15.2;
+  const camZOff = z.isSafe ? 14.0 : z.isTower ? 11.6 : 12.6;
+  camera.position.set(player.x, camY, player.z + camZOff);
+  camera.lookAt(player.x, 1.0, player.z - (z.isSafe ? 1.6 : 0.8));
   isDead = false;
   stageKills = 0;
   el('deadOverlay').classList.add('hidden');
@@ -306,21 +331,31 @@ async function enterZone(zoneId) {
 
   if (z.isSafe) {
     player.hp = getDerived().maxHp;
+  } else if (z.isTower) {
+    // Heal partially when ascending to a new floor (full heal on Floor 1)
+    const d = getDerived();
+    if (floorNum === 1 || opts.fullHeal) {
+      player.hp = d.maxHp;
+    } else {
+      player.hp = Math.min(d.maxHp, Math.round(player.hp + d.maxHp * 0.45));
+      player.sp = Math.min(100, player.sp + 45);
+    }
+    spawnTowerFloorWave(floorNum);
   } else {
-    for (let i = 0; i < 5; i++) spawnOre();
-    for (let i = 0; i < 2; i++) spawnCrate();
-    for (let i = 0; i < 4; i++) spawnEnemy(false);
+    // Massive 108x108 Open Farming Zone: Spawn 6 active Monster Packs + scattered ores & crates!
+    const camps = worldData.packSpawns || [];
+    camps.slice(0, 6).forEach(camp => spawnEnemyPack(camp));
+    for (let i = 0; i < 6; i++) spawnOre();
+    for (let i = 0; i < 3; i++) spawnCrate();
   }
-  spawnTimer = 2.4;
+  spawnTimer = 3.0;
   persist();
   updateAllUI();
 
-  // Wait for 100% of GLB models AND WebP textures in this zone to finish loading!
   await waitForLoadBatch(28000);
   if (myToken !== zoneLoadToken) return;
 
-  // Re-apply time-of-day glow to all newly placed building instances & compile shaders cleanly
-  applyTimeOfDay(save.timeOfDay);
+  applyTimeOfDay(z.isTower && worldData.towerFloorCfg ? worldData.towerFloorCfg.sky : save.timeOfDay);
   setLoadingUI(100, 'โหลดทรัพยากรครบ 100% พร้อมลุย!');
   renderer.render(scene, camera);
   await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
@@ -329,89 +364,312 @@ async function enterZone(zoneId) {
   isLoading = false;
   hideLoadingOverlay();
   sfx.warp();
-  spawnRing(player.x, player.z, 0x38bdf8, 2.6);
-  showToast(`${z.icon} ยินดีต้อนรับสู่: ${z.name}`);
+  spawnRing(player.x, player.z, z.isTower ? 0xfacc15 : 0x38bdf8, 2.8);
+  if (z.isTower) {
+    const cfg = worldData.towerFloorCfg;
+    showCutin(`FLOOR ${floorNum} / 12`, cfg.title, cfg.isBossFloor ? 0xfacc15 : 0x38bdf8);
+    showToast(`🗼 เข้าสู่หอคอยไรเดอร์ ${cfg.title}!`);
+  } else {
+    showToast(`${z.icon} ยินดีต้อนรับสู่: ${z.name}`);
+  }
 }
 
 function findSafeSpot(minDistFromPlayer = 4) {
   const half = worldData?.halfSize ?? WORLD_HALF;
   for (let tries = 0; tries < 25; tries++) {
-    const x = (Math.random() - 0.5) * (half * 1.75);
-    const z = (Math.random() - 0.5) * (half * 1.75);
+    const x = (Math.random() - 0.5) * (half * 1.72);
+    const z = (Math.random() - 0.5) * (half * 1.72);
     if (Math.hypot(x - player.x, z - player.z) < minDistFromPlayer) continue;
-    const hitObs = worldData.obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 1.4);
+    const hitObs = worldData.obstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 1.5);
     if (!hitObs) return { x, z };
   }
-  return { x: 4, z: -6 };
+  return { x: 6, z: -8 };
 }
 
-function spawnOre() {
+function spawnOre(nearPos = null) {
   const z = getZone(save.zone);
-  if (z.isSafe) return;
+  if (z.isSafe || z.isTower) return;
   const pool = ['scrap', 'bio'];
   if (z.id === 'bridge' || z.id === 'tower') pool.push('volt');
   if (z.id === 'tower') pool.push('gem');
   const kind = pool[Math.floor(Math.random() * pool.length)];
-  const pos = findSafeSpot(4.5);
+  const pos = nearPos
+    ? { x: nearPos.x + (Math.random() - 0.5) * 6.5, z: nearPos.z + (Math.random() - 0.5) * 6.5 }
+    : findSafeSpot(5.5);
   const mesh = createOreMesh(MAT_META[kind].color);
   mesh.group.position.set(pos.x, 0, pos.z);
   scene.add(mesh.group);
   ores.push({ x: pos.x, z: pos.z, kind, hp: 2, mesh });
 }
 
-function spawnCrate() {
+function spawnCrate(nearPos = null) {
   const z = getZone(save.zone);
-  if (z.isSafe) return;
-  const pos = findSafeSpot(5);
+  if (z.isSafe || z.isTower) return;
+  const pos = nearPos
+    ? { x: nearPos.x + (Math.random() - 0.5) * 5.5, z: nearPos.z + (Math.random() - 0.5) * 5.5 }
+    : findSafeSpot(6.0);
   const mesh = createCrateMesh();
   mesh.position.set(pos.x, 0, pos.z);
   scene.add(mesh);
   crates.push({ x: pos.x, z: pos.z, hp: 2, mesh });
 }
 
-function spawnEnemy(isBoss = false) {
+function spawnEnemy(isBoss = false, opts = {}) {
   const z = getZone(save.zone);
   if (z.isSafe) return;
-  const pos = isBoss ? { x: 0, z: -10 } : findSafeSpot(7.5);
-  const s = z.scale || 1;
+  const isElite = Boolean(opts.isElite && !isBoss);
+  const pos = opts.pos || (isBoss ? { x: 0, z: z.isTower ? -8 : -34 } : findSafeSpot(8.0));
+  const s = opts.scale ?? (z.scale || 1);
   const kind = isBoss
     ? 'boss'
-    : (z.id === 'bridge' || z.id === 'tower') && Math.random() > 0.62
-      ? 'drone'
-      : Math.random() > 0.48 ? 'beetle' : 'grunt';
+    : opts.kind || (
+        (z.id === 'bridge' || z.id === 'tower' || (z.isTower && towerState.floor >= 5)) && Math.random() > 0.6
+          ? 'drone'
+          : Math.random() > 0.45 ? 'beetle' : 'grunt'
+      );
 
   const base = {
-    grunt: { hp: 46, atk: 7, spd: 3.1, r: 0.72 },
-    beetle: { hp: 78, atk: 11, spd: 2.4, r: 0.85 },
-    drone: { hp: 54, atk: 9, spd: 3.4, r: 0.72 },
-    boss: { hp: 330, atk: 15, spd: 2.9, r: 1.35 }
+    grunt:  { hp: 46,  atk: 7,  spd: 3.15, r: 0.72 },
+    beetle: { hp: 78,  atk: 11, spd: 2.5,  r: 0.85 },
+    drone:  { hp: 54,  atk: 9,  spd: 3.45, r: 0.72 },
+    boss:   { hp: 340, atk: 15, spd: 2.95, r: 1.38 }
   }[kind];
 
-  const mesh = createEnemyMesh(kind, isBoss);
+  const eliteHpM = isElite ? 1.75 : 1.0;
+  const eliteAtkM = isElite ? 1.25 : 1.0;
+  const mesh = createEnemyMesh(kind, isBoss, isElite);
   mesh.root.position.set(pos.x, 0, pos.z);
   scene.add(mesh.root);
 
   enemies.push({
     kind,
     isBoss,
-    name: isBoss ? z.bossName : kind,
+    isElite,
+    campId: opts.campId || null,
+    homeX: pos.x,
+    homeZ: pos.z,
+    name: isBoss ? (opts.bossName || z.bossName || 'STAGE BOSS') : isElite ? `ELITE ${kind.toUpperCase()}` : kind,
     x: pos.x,
     z: pos.z,
-    r: base.r,
-    hp: Math.round(base.hp * s),
-    maxHp: Math.round(base.hp * s),
-    atk: Math.round(base.atk * s),
+    r: isElite ? base.r * 1.18 : base.r,
+    hp: Math.round(base.hp * s * eliteHpM),
+    maxHp: Math.round(base.hp * s * eliteHpM),
+    atk: Math.round(base.atk * s * eliteAtkM),
     spd: base.spd,
-    cd: 1.0,
+    cd: 0.8 + Math.random() * 0.5,
     hitFlash: 0,
     seed: Math.random() * 10,
     mesh
   });
 
   if (isBoss) {
-    spawnRing(pos.x, pos.z, 0xf59e0b, 3.6);
-    showToast(`⚠️ บอสปรากฏตัว: ${z.bossName}!`);
+    spawnRing(pos.x, pos.z, 0xf59e0b, 3.8);
+    showToast(`⚠️ บอสปรากฏตัว: ${opts.bossName || z.bossName}!`);
   }
+}
+
+// Spawns a coordinated Monster Pack (1 Elite Pack Leader + 3-4 Minions + Resource Vein!)
+function spawnEnemyPack(camp) {
+  if (!camp) return;
+  const count = 3 + (Math.random() < 0.5 ? 1 : 0);
+  // 1. Elite Pack Leader at camp center
+  spawnEnemy(false, {
+    isElite: true,
+    campId: camp.id,
+    pos: { x: camp.x, z: camp.z }
+  });
+  // 2. Minions clustered around the leader
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+    const rad = 2.6 + Math.random() * 2.2;
+    spawnEnemy(false, {
+      campId: camp.id,
+      pos: { x: camp.x + Math.cos(ang) * rad, z: camp.z + Math.sin(ang) * rad }
+    });
+  }
+  // 3. Guarded Ore & Supply Crate right at the camp!
+  if (ores.length < 16) spawnOre({ x: camp.x, z: camp.z });
+  if (crates.length < 9 && Math.random() < 0.65) spawnCrate({ x: camp.x, z: camp.z });
+}
+
+function spawnTowerFloorWave(floorNum) {
+  const cfg = TOWER_FLOORS[Math.max(0, Math.min(TOWER_FLOORS.length - 1, floorNum - 1))];
+  // Spawn pack in upper half of the 34x34 Sky-Deck
+  for (let i = 0; i < cfg.count; i++) {
+    const ang = (i / cfg.count) * Math.PI * 1.4 - Math.PI * 0.7;
+    const rad = 5.5 + (i % 2) * 3.8;
+    spawnEnemy(false, {
+      isElite: i === 0 && !cfg.boss,
+      scale: cfg.scale,
+      pos: { x: Math.sin(ang) * rad, z: -3.5 - Math.cos(ang) * 4.5 }
+    });
+  }
+  if (cfg.boss) {
+    spawnEnemy(true, {
+      scale: cfg.scale * 0.92,
+      bossName: cfg.boss,
+      pos: { x: 0, z: -9.2 }
+    });
+  }
+}
+
+function rollTowerRewards(floorNum) {
+  const cfg = TOWER_FLOORS[Math.max(0, Math.min(TOWER_FLOORS.length - 1, floorNum - 1))];
+  const rewards = [];
+
+  // 1. Guaranteed Gold & EXP scaling with floor
+  const goldAmt = 60 + floorNum * 32 + (cfg.isBossFloor ? 95 : 0);
+  const expAmt = 55 + floorNum * 26 + (cfg.isBossFloor ? 80 : 0);
+  save.gold += goldAmt;
+  rewards.push({ text: `🪙 +${goldAmt} ทอง`, rare: false });
+  rewards.push({ text: `✨ +${expAmt} EXP`, rare: false });
+
+  // 2. Random Materials Bundle
+  const matPool = ['scrap', 'bio'];
+  if (floorNum >= 4) matPool.push('volt');
+  if (floorNum >= 7) matPool.push('gem');
+  const m1 = matPool[Math.floor(Math.random() * matPool.length)];
+  const m1Amt = 2 + Math.floor(floorNum / 3) + (cfg.isBossFloor ? 2 : 0);
+  save.mats[m1] += m1Amt;
+  rewards.push({ text: `${MAT_META[m1].icon} ${MAT_META[m1].name} x${m1Amt}`, rare: false });
+
+  if (floorNum >= 4) {
+    const m2 = floorNum >= 8 ? 'gem' : 'volt';
+    const m2Amt = cfg.isBossFloor ? Math.max(1, Math.floor(floorNum / 3)) : 1;
+    save.mats[m2] += m2Amt;
+    rewards.push({ text: `${MAT_META[m2].icon} ${MAT_META[m2].name} x${m2Amt}`, rare: false });
+  }
+
+  // 3. Random Good-Stuff Bonus Roll (every floor!) + Boss Floor Super Jackpot!
+  if (cfg.isBossFloor) {
+    const cryAmt = floorNum === 12 ? 12 : floorNum === 8 ? 7 : 4;
+    save.crystals += cryAmt;
+    rewards.push({ text: `💠 รางวัลบอสชั้น ${floorNum}: +${cryAmt} คริสตัลกาชา!`, rare: true });
+
+    // Permanent Stat Chip/Plate Drop!
+    if (Math.random() < 0.55) {
+      save.items.atkChip += 1;
+      rewards.push({ text: '🌟 ของดีสุ่มได้: 🗡️ ชิป ATK +6 ถาวร (+1)!', rare: true });
+    } else {
+      save.items.defPlate += 1;
+      rewards.push({ text: '🌟 ของดีสุ่มได้: 🛡️ เกราะ DEF +3 / HP +18 ถาวร (+1)!', rare: true });
+    }
+
+    // Floor 12 Ultimate SSR Crown Jackpot!
+    if (floorNum === 12) {
+      const curId = save.currentDriver;
+      const curStars = save.driverStars[curId] || 1;
+      if (curStars < 5) {
+        save.driverStars[curId] = curStars + 1;
+        const drv = getDriver(curId);
+        rewards.push({ text: `👑 แจ็กพอตชั้น 12: อัปดาว ${drv.name} เป็น ${curStars + 1}★ ฟรี!`, rare: true });
+      } else {
+        save.crystals += 10;
+        rewards.push({ text: '👑 แจ็กพอตชั้น 12: โบนัสคริสตัลสูงสุด +10💠!', rare: true });
+      }
+    }
+  } else {
+    const roll = Math.random();
+    if (roll < 0.34) {
+      const cry = 2 + (floorNum >= 7 ? 1 : 0);
+      save.crystals += cry;
+      rewards.push({ text: `💠 สุ่มได้คริสตัลกาชา +${cry}!`, rare: true });
+    } else if (roll < 0.56) {
+      save.items.potion += 2;
+      save.items.energy += 1;
+      rewards.push({ text: '💊 สุ่มได้เสบียง: ยาฟื้นพลัง x2 + บูสต์ SP x1!', rare: false });
+    } else if (roll < 0.76) {
+      save.mats.gem += 1;
+      save.mats.volt += 2;
+      rewards.push({ text: '💎 สุ่มได้ของหายาก: อัญมณี x1 + เซลล์สายฟ้า x2!', rare: true });
+    } else if (roll < 0.90) {
+      save.items.atkChip += 1;
+      rewards.push({ text: '🌟 แรร์ดรอป! 🗡️ ชิป ATK +6 ถาวร (+1)!', rare: true });
+    } else {
+      save.items.defPlate += 1;
+      rewards.push({ text: '🌟 แรร์ดรอป! 🛡️ เกราะ DEF +3 ถาวร (+1)!', rare: true });
+    }
+  }
+
+  gainExp(expAmt);
+  persist();
+  updateAllUI();
+  return rewards;
+}
+
+function onTowerFloorCleared() {
+  if (towerState.cleared) return;
+  towerState.cleared = true;
+  const f = towerState.floor;
+  const cfg = TOWER_FLOORS[f - 1];
+  if (f > (save.towerBestFloor || 0)) {
+    save.towerBestFloor = f;
+    persist();
+  }
+
+  // Spawn glowing 3D Random Reward Chest right at the center of the floor!
+  const chestMesh = createTowerChestMesh(cfg.isBossFloor);
+  chestMesh.group.position.set(0, 0, -1.5);
+  worldData.group.add(chestMesh.group);
+  towerState.chest = chestMesh;
+
+  worldData.stations.push({
+    id: 'tower_chest',
+    label: `เปิดหีบสุ่มรางวัลชั้น ${f}!`,
+    icon: '🎁',
+    x: 0,
+    z: -1.5,
+    r: 2.9,
+    action: 'tower_chest',
+    mesh: { glowRing: chestMesh.ring, prop: chestMesh.gem }
+  });
+
+  // Unlock & light up the North Elevator Portal to the next floor!
+  if (worldData.towerNextPad) {
+    worldData.towerNextPad.group.visible = true;
+    worldData.stations.push({
+      id: 'tower_next',
+      label: f < 12 ? `ขึ้นหอคอยชั้น ${f + 1} / 12!` : '🏆 พิชิตครบ 12 ชั้น! เลือกชั้น / กลับโตเกียว',
+      icon: f < 12 ? '🔼' : '🏆',
+      x: 0,
+      z: -worldData.halfSize + 3.4,
+      r: 3.0,
+      action: 'tower_next',
+      mesh: worldData.towerNextPad
+    });
+  }
+
+  sfx.levelUp();
+  spawnRing(0, -1.5, 0xfacc15, 5.2);
+  showCutin(`FLOOR ${f} CLEAR!`, 'เปิดหีบสุ่มของดีกลางลาน หรือขึ้นชั้นถัดไปได้เลย!', 0xfacc15);
+  showToast(`🎉 เคลียร์หอคอยชั้น ${f}/12 แล้ว! เดินไปเปิด 🎁 หีบสุ่มรางวัลกลางลานได้เลย!`);
+  updateAllUI();
+}
+
+function openTowerChest() {
+  if (towerState.chestOpened) return;
+  towerState.chestOpened = true;
+  clearTowerChest();
+  if (worldData) {
+    worldData.stations = worldData.stations.filter(s => s.id !== 'tower_chest');
+  }
+  const f = towerState.floor;
+  const cfg = TOWER_FLOORS[f - 1];
+  const rewards = rollTowerRewards(f);
+  sfx.gacha(true);
+  spawnRing(player.x, player.z, 0xfbbf24, 5.8);
+
+  el('lootBadge').textContent = cfg.isBossFloor ? `👑 หีบบอสชั้น ${f} / 12` : `🎁 หีบสมบัติชั้น ${f} / 12`;
+  el('lootTitle').textContent = f === 12 ? '🏆 พิชิตยอดหอคอยครบ 12 ชั้น!' : `สุ่มรางวัลชั้น ${f} สำเร็จ!`;
+  el('lootSub').textContent = f < 12
+    ? `พร้อมขึ้นต่อชั้น ${f + 1} หรือกลับเมืองโตเกียวได้เลย (ฟื้น HP +45% อัตโนมัติตอนขึ้นชั้นใหม่)`
+    : 'สุดยอดไรเดอร์! คุณพิชิตยอดหอคอยครบทั้ง 12 ชั้นแล้ว สามารถลงซ้ำเพื่อฟาร์มของดีได้ตลอด!';
+  el('lootRewardsList').innerHTML = rewards.map(r => `<div class="loot-item ${r.rare ? 'rare' : ''}">${r.text}</div>`).join('');
+  const nextBtn = el('btnTowerNextFloor');
+  if (nextBtn) {
+    nextBtn.textContent = f < 12 ? `🔼 ขึ้นชั้น ${f + 1} / 12` : '🔁 ลงหอคอยใหม่ (ชั้น 1)';
+  }
+  el('towerLootModal').classList.remove('hidden');
 }
 
 function spawnRing(x, z, color, maxScale = 2.5) {
@@ -427,9 +685,9 @@ function spawnRing(x, z, color, maxScale = 2.5) {
 
 function spawnDrop(x, z, kind, amt) {
   const mesh = createDropMesh(kind);
-  mesh.position.set(x + (Math.random() - 0.5) * 0.8, 0.45, z + (Math.random() - 0.5) * 0.8);
+  mesh.position.set(x + (Math.random() - 0.5) * 1.1, 0.45, z + (Math.random() - 0.5) * 1.1);
   scene.add(mesh);
-  drops.push({ x: mesh.position.x, z: mesh.position.z, kind, amt, life: 18, mesh });
+  drops.push({ x: mesh.position.x, z: mesh.position.z, kind, amt, life: 24, mesh });
 }
 
 function addPopup3D(x, y, z, text, color = '#ffffff') {
@@ -470,35 +728,70 @@ function gainExp(amt) {
 
 function handleKill(e) {
   const z = getZone(save.zone);
-  const s = z.scale || 1;
+  const s = z.isTower ? (worldData?.towerFloorCfg?.scale || 1) : (z.scale || 1);
   save.kills += 1;
   stageKills += 1;
   if (e.isBoss) save.bossKills += 1;
   scene.remove(e.mesh.root);
-  spawnRing(e.x, e.z, e.isBoss ? 0xf59e0b : 0xef4444, e.isBoss ? 3.5 : 1.8);
+  spawnRing(e.x, e.z, e.isBoss ? 0xf59e0b : e.isElite ? 0xf97316 : 0xef4444, e.isBoss ? 3.8 : e.isElite ? 2.6 : 1.8);
 
-  spawnDrop(e.x, e.z, 'gold', Math.round((e.isBoss ? 68 : 9) * s));
-  spawnDrop(e.x, e.z, 'exp', Math.round((e.isBoss ? 72 : 13) * s));
+  const goldBase = e.isBoss ? 72 : e.isElite ? 24 : 10;
+  const expBase = e.isBoss ? 78 : e.isElite ? 28 : 14;
+  spawnDrop(e.x, e.z, 'gold', Math.round(goldBase * s));
+  spawnDrop(e.x, e.z, 'exp', Math.round(expBase * s));
+
   if (e.isBoss) {
     spawnDrop(e.x, e.z, 'crystal', 4);
     spawnDrop(e.x, e.z, 'gem', 1);
+    spawnDrop(e.x, e.z, 'gold', Math.round(45 * s));
+    spawnDrop(e.x, e.z, 'heal', 1);
+  } else if (e.isElite) {
+    // Pack Leader bursts generous multi-item loot!
+    spawnDrop(e.x, e.z, 'scrap', 2);
+    spawnDrop(e.x, e.z, 'bio', 1);
+    if (z.id === 'bridge' || z.id === 'tower' || z.isTower) spawnDrop(e.x, e.z, 'volt', 1);
+    if (z.id === 'tower' || (z.isTower && towerState.floor >= 7)) spawnDrop(e.x, e.z, 'gem', 1);
+    if (Math.random() < 0.35) spawnDrop(e.x, e.z, 'heal', 1);
   } else {
-    if (Math.random() < 0.56) spawnDrop(e.x, e.z, 'scrap', 1);
-    if (Math.random() < 0.36) spawnDrop(e.x, e.z, 'bio', 1);
-    if ((z.id === 'bridge' || z.id === 'tower') && Math.random() < 0.4) spawnDrop(e.x, e.z, 'volt', 1);
-    if (z.id === 'tower' && Math.random() < 0.22) spawnDrop(e.x, e.z, 'gem', 1);
+    if (Math.random() < 0.62) spawnDrop(e.x, e.z, 'scrap', 1);
+    if (Math.random() < 0.42) spawnDrop(e.x, e.z, 'bio', 1);
+    if ((z.id === 'bridge' || z.id === 'tower' || (z.isTower && towerState.floor >= 4)) && Math.random() < 0.42) spawnDrop(e.x, e.z, 'volt', 1);
+    if ((z.id === 'tower' || (z.isTower && towerState.floor >= 8)) && Math.random() < 0.25) spawnDrop(e.x, e.z, 'gem', 1);
+  }
 
-    // Every 8 kills in a stage summons the Stage Boss!
-    if (stageKills % 8 === 0 && !enemies.some(x => x.isBoss && x.hp > 0)) {
-      spawnEnemy(true);
+  // Open-World Pack Camp Clear Bonus & Respawn Queue!
+  if (!z.isTower && e.campId) {
+    const remainingInCamp = enemies.filter(x => x !== e && x.hp > 0 && x.campId === e.campId).length;
+    if (remainingInCamp === 0) {
+      campRespawnTimers[e.campId] = 20;
+      spawnRing(e.x, e.z, 0xfacc15, 4.2);
+      spawnDrop(e.x, e.z, 'gold', Math.round(35 * s));
+      spawnDrop(e.x, e.z, 'heal', 1);
+      if (Math.random() < 0.38) spawnDrop(e.x, e.z, 'crystal', 1);
+      addPopup3D(e.x, 2.5, e.z, '💥 เคลียร์กลุ่มมอน! โบนัสดรอป!', '#fde047');
+      showToast('💥 เคลียร์กลุ่มมอนสำเร็จ! ของดรอปโบนัสกระจายเต็มพื้น!');
     }
   }
+
+  // Open-world Stage Boss every 14 kills
+  if (!z.isTower && !e.isBoss && stageKills % 14 === 0 && !enemies.some(x => x !== e && x.isBoss && x.hp > 0)) {
+    spawnEnemy(true);
+  }
+
+  // Tower Floor Clear Check!
+  if (z.isTower && !towerState.cleared) {
+    const remainingTower = enemies.filter(x => x !== e && x.hp > 0).length;
+    if (remainingTower === 0) {
+      onTowerFloorCleared();
+    }
+  }
+
   persist();
 }
 
 function doAttack() {
   if (isLoading || isDead || player.atkCd > 0) return;
-  if (nearStation && save.zone === 'tokyo') {
+  if (nearStation && (save.zone === 'tokyo' || (enemies.length === 0 && (nearStation.action === 'tower_chest' || nearStation.action === 'tower_next')))) {
     triggerStation(nearStation);
     return;
   }
@@ -634,6 +927,26 @@ function triggerStation(st) {
 
   if (st.action === 'stageModal') {
     openStageModal();
+    return;
+  }
+  if (st.action === 'towerModal') {
+    openTowerModal();
+    return;
+  }
+  if (st.action === 'tower_chest') {
+    openTowerChest();
+    return;
+  }
+  if (st.action === 'tower_next') {
+    if (!towerState.chestOpened && towerState.chest) {
+      openTowerChest();
+      return;
+    }
+    if (towerState.floor < 12) {
+      enterZone('tower_climb', { towerFloor: towerState.floor + 1 });
+    } else {
+      openTowerModal();
+    }
     return;
   }
   if (st.action === 'heal') {
@@ -1174,18 +1487,46 @@ function update(dt) {
       iBtn.classList.add('hidden');
     }
 
-    // Spawning in Combat Stages
-    if (!z.isSafe) {
+    // Pack Camp Spawning in Massive 108x108 Open Farming Zones (Tower spawns fixed floor waves!)
+    if (!z.isSafe && !z.isTower) {
+      // Tick down cleared camp respawn timers
+      for (const cid of Object.keys(campRespawnTimers)) {
+        campRespawnTimers[cid] -= dt;
+        if (campRespawnTimers[cid] <= 0) {
+          delete campRespawnTimers[cid];
+          const camp = (worldData.packSpawns || []).find(c => c.id === cid);
+          if (camp && Math.hypot(camp.x - player.x, camp.z - player.z) > 16) {
+            spawnEnemyPack(camp);
+          } else {
+            campRespawnTimers[cid] = 8;
+          }
+        }
+      }
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
-        if (enemies.length < 6) spawnEnemy(false);
-        if (ores.length < 5 && Math.random() < 0.5) spawnOre();
-        if (crates.length < 2 && Math.random() < 0.3) spawnCrate();
-        spawnTimer = 2.6;
+        // Keep 5-6 active Monster Packs across the giant 108x108 map
+        const activeCamps = new Set(enemies.map(e => e.campId).filter(Boolean));
+        if (activeCamps.size < 5 && worldData.packSpawns?.length) {
+          const idle = worldData.packSpawns.filter(c => !activeCamps.has(c.id) && !campRespawnTimers[c.id] && Math.hypot(c.x - player.x, c.z - player.z) > 18);
+          if (idle.length) {
+            spawnEnemyPack(idle[Math.floor(Math.random() * idle.length)]);
+          }
+        }
+        if (ores.length < 12 && Math.random() < 0.65) spawnOre();
+        if (crates.length < 6 && Math.random() < 0.45) spawnCrate();
+        spawnTimer = 3.2;
       }
     }
 
-    // Update Enemies
+    // Animate Tower Reward Chest beam & crystal!
+    if (towerState.chest) {
+      towerState.chest.gem.rotation.y += dt * 2.8;
+      towerState.chest.gem.position.y = 0.78 + Math.sin(clockTime * 4) * 0.1;
+      towerState.chest.ring.rotation.z += dt * 1.6;
+      towerState.chest.beam.material.opacity = 0.18 + Math.sin(clockTime * 5) * 0.08;
+    }
+
+    // Update Enemies (Camp-leash aggro in huge 108x108 maps; full aggro in Tower!)
     for (const e of enemies) {
       if (e.hitFlash > 0) {
         e.hitFlash -= dt;
@@ -1195,14 +1536,30 @@ function update(dt) {
       const dx = player.x - e.x;
       const dz = player.z - e.z;
       const dist = Math.hypot(dx, dz);
+      const aggroRange = z.isTower || e.isBoss ? 999 : 21.0;
       const stopR = e.kind === 'drone' ? 7.2 : e.r + 0.9;
-      if (dist > stopR) {
-        e.x += (dx / Math.max(0.01, dist)) * e.spd * dt;
-        e.z += (dz / Math.max(0.01, dist)) * e.spd * dt;
-        resolveObstaclePush(e, e.r);
+
+      if (dist <= aggroRange) {
+        if (dist > stopR) {
+          e.x += (dx / Math.max(0.01, dist)) * e.spd * dt;
+          e.z += (dz / Math.max(0.01, dist)) * e.spd * dt;
+          resolveObstaclePush(e, e.r);
+        }
+        e.mesh.root.rotation.y = Math.atan2(dx, dz);
+      } else if (e.homeX !== undefined) {
+        // Patrol gently around camp home spot while waiting for the Rider!
+        const hx = e.homeX + Math.sin(clockTime * 0.8 + e.seed) * 1.8;
+        const hz = e.homeZ + Math.cos(clockTime * 0.8 + e.seed) * 1.8;
+        const hdx = hx - e.x;
+        const hdz = hz - e.z;
+        const hdist = Math.hypot(hdx, hdz);
+        if (hdist > 0.35) {
+          e.x += (hdx / hdist) * (e.spd * 0.4) * dt;
+          e.z += (hdz / hdist) * (e.spd * 0.4) * dt;
+          e.mesh.root.rotation.y = Math.atan2(hdx, hdz);
+        }
       }
       e.mesh.root.position.set(e.x, 0, e.z);
-      e.mesh.root.rotation.y = Math.atan2(dx, dz);
       e.mesh.body.position.y = Math.sin(clockTime * 6 + e.seed) * 0.08;
 
       e.cd -= dt;
@@ -1240,7 +1597,7 @@ function update(dt) {
     }
     projectiles = projectiles.filter(p => p.life > 0);
 
-    // Update 3D Drops (auto magnet!)
+    // Update 3D Drops (generous auto magnet!)
     for (const dr of drops) {
       dr.life -= dt;
       dr.mesh.rotation.y += dt * 3;
@@ -1248,19 +1605,23 @@ function update(dt) {
       const dx = player.x - dr.x;
       const dz = player.z - dr.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 4.8) {
-        dr.x += (dx / Math.max(0.01, dist)) * 10.5 * dt;
-        dr.z += (dz / Math.max(0.01, dist)) * 10.5 * dt;
+      if (dist < 6.2) {
+        dr.x += (dx / Math.max(0.01, dist)) * 12.0 * dt;
+        dr.z += (dz / Math.max(0.01, dist)) * 12.0 * dt;
         dr.mesh.position.x = dr.x;
         dr.mesh.position.z = dr.z;
       }
-      if (dist < 0.95) {
+      if (dist < 1.05) {
         dr.life = 0;
         sfx.pickup();
         if (dr.kind === 'gold') { save.gold += dr.amt; addPopup3D(player.x, 2.0, player.z, `+${dr.amt}G`, '#facc15'); }
         else if (dr.kind === 'exp') gainExp(dr.amt);
         else if (dr.kind === 'crystal') { save.crystals += dr.amt; addPopup3D(player.x, 2.3, player.z, `💠+${dr.amt}`, '#38bdf8'); }
-        else {
+        else if (dr.kind === 'heal') {
+          const healAmt = Math.round(d.maxHp * 0.24);
+          player.hp = Math.min(d.maxHp, player.hp + healAmt);
+          addPopup3D(player.x, 2.2, player.z, `💚+${healAmt} HP`, '#34d399');
+        } else {
           save.mats[dr.kind] = (save.mats[dr.kind] || 0) + dr.amt;
           addPopup3D(player.x, 2.2, player.z, `${MAT_META[dr.kind].icon}+${dr.amt}`, '#67e8f9');
         }
@@ -1281,17 +1642,18 @@ function update(dt) {
   }
   rings = rings.filter(r => r.life > 0);
 
-  // Locked Top-Down Angled 3D Camera (Wider Tokyo urban vista so packed buildings flank both sides!)
+  // Locked Top-Down Angled 3D Camera
+  const zNow = getZone(save.zone);
   const sx = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
   const sz = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
-  const wantCamY = currentBuilding ? 11.0 : (save.zone === 'tokyo' ? 16.4 : 13.8);
-  const wantCamZOff = currentBuilding ? 8.6 : (save.zone === 'tokyo' ? 14.0 : 11.2);
+  const wantCamY = currentBuilding ? 11.0 : (zNow.isSafe ? 16.4 : zNow.isTower ? 14.4 : 15.2);
+  const wantCamZOff = currentBuilding ? 8.6 : (zNow.isSafe ? 14.0 : zNow.isTower ? 11.6 : 12.6);
   const targetCamX = player.x + sx;
   const targetCamZ = player.z + wantCamZOff + sz;
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 8);
   camera.position.y += (wantCamY - camera.position.y) * Math.min(1, dt * 6);
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 8);
-  camera.lookAt(player.x, 1.0, player.z - (save.zone === 'tokyo' ? 1.6 : 0.6));
+  camera.lookAt(player.x, 1.0, player.z - (zNow.isSafe ? 1.6 : 0.8));
 
   // Fade occluding buildings & reveal Rider X-ray silhouette when behind/near structures!
   updateOcclusion(dt);
@@ -1318,11 +1680,80 @@ function update(dt) {
   }
   popups = popups.filter(pp => pp.life > 0);
 
+  drawRadar();
   updateHUD();
 }
 
 // ============================================================
-// 6. UI SYNC, STAGE MODAL, CRAFT, GACHA, DEV
+// LIVE COMBAT MINIMAP RADAR (Shows Monster Packs, Boss, Ores & Portals!)
+// ============================================================
+function drawRadar() {
+  const box = el('radarBox');
+  const cv = el('radarCanvas');
+  if (!box || !cv || !worldData) return;
+  const z = getZone(save.zone);
+  if (z.isSafe) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  const ctx = cv.getContext('2d');
+  const W = cv.width;
+  const H = cv.height;
+  const half = worldData.halfSize || WORLD_HALF;
+  const toR = (wx, wz) => [((wx / half) * 0.45 + 0.5) * W, ((wz / half) * 0.45 + 0.5) * H];
+
+  ctx.clearRect(0, 0, W, H);
+  // Subtle tactical grid
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 4); ctx.lineTo(W / 2, H - 4);
+  ctx.moveTo(4, H / 2); ctx.lineTo(W - 4, H / 2);
+  ctx.stroke();
+
+  // Portals & Tower Chest
+  for (const st of worldData.stations) {
+    const [sx, sy] = toR(st.x, st.z);
+    ctx.fillStyle = st.id === 'tower_chest' || st.id === 'enter_tower' || st.id === 'tower_next' ? '#facc15' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ores & Crates
+  ctx.fillStyle = '#34d399';
+  for (const o of ores) {
+    const [ox, oy] = toR(o.x, o.z);
+    ctx.fillRect(ox - 1.3, oy - 1.3, 2.6, 2.6);
+  }
+
+  // Enemies (Red = Minion, Orange = Pack Elite, Gold = Boss!)
+  for (const e of enemies) {
+    const [ex, ey] = toR(e.x, e.z);
+    ctx.fillStyle = e.isBoss ? '#facc15' : e.isElite ? '#fb923c' : '#f43f5e';
+    const r = e.isBoss ? 4.2 : e.isElite ? 2.8 : 2.0;
+    ctx.beginPath();
+    ctx.arc(ex, ey, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Player Marker (Crisp white glowing dot)
+  const [px, py] = toR(player.x, player.z);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(px, py, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e11d48';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const lbl = el('radarLbl');
+  if (lbl) lbl.textContent = z.isTower ? `ชั้น ${towerState.floor}/12` : `มอน ${enemies.length} ตัว`;
+}
+
+// ============================================================
+// 6. UI SYNC, STAGE MODAL, 12-FLOOR TOWER MODAL, CRAFT, GACHA, DEV
 // ============================================================
 let toastTimer = null;
 function showToast(msg) {
@@ -1370,9 +1801,25 @@ function updateHUD() {
   el('hdrGold').textContent = `${save.gold}G`;
   el('hdrCrystal').textContent = `💠${save.crystals}`;
 
-  el('hudZone').textContent = currentBuilding
-    ? `${currentBuilding.icon} ${currentBuilding.name}`
-    : `${z.icon} ${z.name}`;
+  el('hudZone').textContent = z.isTower
+    ? `🗼 หอคอยชั้น ${towerState.floor}/12`
+    : currentBuilding
+      ? `${currentBuilding.icon} ${currentBuilding.name}`
+      : `${z.icon} ${z.name}`;
+
+  // Tower Floor Center Banner HUD
+  const th = el('towerHud');
+  if (th) {
+    if (z.isTower) {
+      th.classList.remove('hidden');
+      el('towerFloorTxt').textContent = `🗼 ชั้น ${towerState.floor} / 12`;
+      el('towerRemainTxt').textContent = towerState.cleared
+        ? (towerState.chestOpened ? '🔼 เดินเข้าประตูขึ้นชั้นถัดไป!' : '🎁 เคลียร์แล้ว! เปิดหีบกลางลาน!')
+        : `มอนเหลือ: ${enemies.length} ตัว`;
+    } else {
+      th.classList.add('hidden');
+    }
+  }
 
   const bp = el('buffPill');
   if (bp) {
@@ -1417,24 +1864,61 @@ function updateHUD() {
   }
 }
 
+function openTowerModal() {
+  const best = save.towerBestFloor || 0;
+  el('towerBestSub').textContent = best > 0
+    ? `สถิติสูงสุด: พิชิตถึงชั้น ${best} / 12 • กดเลือกชั้นที่ปลดล็อกแล้วเพื่อลุยต่อได้เลย!`
+    : 'สถิติสูงสุด: ยังไม่เคยพิชิต • เริ่มจากชั้น 1 เคลียร์แต่ละชั้นเพื่อเปิดหีบสุ่มของดี!';
+
+  el('towerFloorGrid').innerHTML = TOWER_FLOORS.map(cfg => {
+    const unlocked = cfg.floor <= best + 1 || save.devMode;
+    const cleared = cfg.floor <= best;
+    return `
+      <button data-tower-floor="${cfg.floor}" class="floor-tile ${cfg.isBossFloor ? 'boss' : ''} ${cleared ? 'cleared' : ''} ${unlocked ? '' : 'locked'}">
+        <b>ชั้น ${cfg.floor} ${cfg.isBossFloor ? '👹' : ''}</b>
+        <small>${cfg.boss ? cfg.boss : `มอน ${cfg.count} ตัว`}</small>
+        <span class="f-tag">${cleared ? '✓ ผ่านแล้ว' : unlocked ? '▶ เข้าลุย!' : '🔒 ล็อก'}</span>
+      </button>`;
+  }).join('');
+
+  document.querySelectorAll('[data-tower-floor]').forEach(btn => {
+    btn.onclick = () => {
+      const f = Number(btn.getAttribute('data-tower-floor'));
+      if (f > (save.towerBestFloor || 0) + 1 && !save.devMode) {
+        return showToast(`🔒 ต้องเคลียร์ชั้น ${f - 1} ก่อนจึงจะขึ้นชั้น ${f} ได้!`);
+      }
+      enterZone('tower_climb', { towerFloor: f, fullHeal: true });
+    };
+  });
+  el('towerModal').classList.remove('hidden');
+}
+
 function openStageModal() {
   el('stageList').innerHTML = ZONES.map(z => {
-    const locked = !z.isSafe && save.lv < z.reqLv && !save.devMode;
+    const locked = !z.isSafe && !z.isTower && save.lv < z.reqLv && !save.devMode;
     const here = save.zone === z.id;
     return `
       <div class="row-card ${here ? 'active-driver' : ''}">
         <div class="row-main">
-          <div class="row-title">${z.icon} ${z.name} ${here ? '<span class="tag-sr">อยู่ตอนนี้</span>' : ''}</div>
+          <div class="row-title">${z.icon} ${z.name} ${here ? '<span class="tag-sr">อยู่ตอนนี้</span>' : ''} ${z.isTower ? `<span class="tag-ssr">ชั้นสูงสุด ${save.towerBestFloor || 0}/12</span>` : ''}</div>
           <div class="row-sub">${z.desc}</div>
           <div class="row-sub">ดรอป: ${z.drops} ${z.bossName ? `• บอส: <b>${z.bossName}</b>` : ''}</div>
         </div>
-        <button data-warp-id="${z.id}" class="small-btn ${here ? 'green' : locked ? 'dim' : 'go'}">
-          ${here ? 'อยู่ที่นี่' : locked ? `LV ${z.reqLv}` : 'วาร์ป!'}
+        <button data-warp-id="${z.id}" class="small-btn ${here && !z.isTower ? 'green' : locked ? 'dim' : z.isTower ? 'gold' : 'go'}">
+          ${z.isTower ? 'เลือกชั้น!' : here ? 'อยู่ที่นี่' : locked ? `LV ${z.reqLv}` : 'วาร์ป!'}
         </button>
       </div>`;
   }).join('');
   document.querySelectorAll('[data-warp-id]').forEach(b => {
-    b.onclick = () => enterZone(b.getAttribute('data-warp-id'));
+    b.onclick = () => {
+      const id = b.getAttribute('data-warp-id');
+      if (id === 'tower_climb') {
+        el('stageModal').classList.add('hidden');
+        openTowerModal();
+      } else {
+        enterZone(id);
+      }
+    };
   });
   el('stageModal').classList.remove('hidden');
 }
@@ -1712,8 +2196,21 @@ el('btnTime').onclick = () => {
   showToast(`🕒 เปลี่ยนบรรยากาศเป็น: ${TIME_PRESETS[next].icon} ${TIME_PRESETS[next].label}`);
 };
 el('btnWarpTop').onclick = openStageModal;
+el('btnTowerTop').onclick = openTowerModal;
+if (el('btnCityTowerChip')) el('btnCityTowerChip').onclick = openTowerModal;
 el('btnCloseStage').onclick = () => el('stageModal').classList.add('hidden');
 el('stageModal').onclick = e => { if (e.target === el('stageModal')) el('stageModal').classList.add('hidden'); };
+el('btnCloseTower').onclick = () => el('towerModal').classList.add('hidden');
+el('towerModal').onclick = e => { if (e.target === el('towerModal')) el('towerModal').classList.add('hidden'); };
+el('btnTowerNextFloor').onclick = () => {
+  el('towerLootModal').classList.add('hidden');
+  const nextFloor = towerState.floor < 12 ? towerState.floor + 1 : 1;
+  enterZone('tower_climb', { towerFloor: nextFloor, fullHeal: nextFloor === 1 });
+};
+el('btnTowerBackCity').onclick = () => {
+  el('towerLootModal').classList.add('hidden');
+  enterZone('tokyo');
+};
 el('btnRespawnTokyo').onclick = () => enterZone('tokyo');
 el('btnSound').onclick = () => { save.sound = !save.sound; el('btnSound').textContent = save.sound ? '🔊' : '🔇'; persist(); };
 el('btnAuto').onclick = () => {

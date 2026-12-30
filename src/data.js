@@ -1,6 +1,7 @@
 export const MAX_LV = 20;
-export const WORLD_HALF = 18; // Combat arena spans -18..18
+export const WORLD_HALF = 54; // Massive 108x108 Open Farming Zones (9x larger!)
 export const TOKYO_HALF = 44; // Ultra-Dense Tokyo Metropolis playable core -44..44 (with 130x130 skyline!)
+export const TOWER_ARENA_HALF = 17; // 34x34 Sky-Deck Battle Arena per Tower Floor
 
 export const TIME_PRESETS = {
   day: {
@@ -220,13 +221,43 @@ export const ZONES = [
     icon: '🌌',
     reqLv: 15,
     isSafe: false,
-    desc: 'จุดสูงสุดเหนือกรุงโตเกียว วัตถุดิบหายากและบอสใหญ่ Omega Shogun',
+    desc: 'ลานฟาร์มกว้างใหญ่เหนือกรุงโตเกียว กลุ่มมอนโหด วัตถุดิบหายาก และบอสใหญ่ Omega Shogun',
     drops: '💎 อัญมณีไรเดอร์ • ⚡ • 💠 บอส',
     bossName: 'OMEGA SHOGUN',
     groundColor: 0x312e81,
     accentColor: 0x1e1b4b,
     scale: 4.5
+  },
+  {
+    id: 'tower_climb',
+    name: 'หอคอยไรเดอร์ 12 ชั้น',
+    shortName: 'หอคอย 12 ชั้น',
+    icon: '🗼',
+    reqLv: 1,
+    isSafe: false,
+    isTower: true,
+    desc: 'ไต่หอคอยท้าทาย 12 ชั้น! เคลียร์แต่ละชั้นเปิดหีบสุ่มของดี (คริสตัล / อัญมณี / ชิปสเตตัสถาวร / อัปดาวเข็มขัด!)',
+    drops: '🎁 หีบสุ่มของดีทุกชั้น • 💠 คริสตัล • 🗡️ ชิปถาวร',
+    bossName: 'OMEGA SHOGUN EX',
+    groundColor: 0x1e1b4b,
+    accentColor: 0x38bdf8,
+    scale: 1.0
   }
+];
+
+export const TOWER_FLOORS = [
+  { floor: 1,  title: 'ชั้น 1: ลานทดสอบไรเดอร์',        count: 5, scale: 0.95, boss: null,              accent: '#38bdf8', sky: 'day' },
+  { floor: 2,  title: 'ชั้น 2: ด่านลาดตระเวนไคจิน',      count: 6, scale: 1.15, boss: null,              accent: '#22d3ee', sky: 'day' },
+  { floor: 3,  title: 'ชั้น 3: ฝูงด้วงเกราะเหล็ก',       count: 6, scale: 1.38, boss: null,              accent: '#34d399', sky: 'day' },
+  { floor: 4,  title: 'ชั้น 4: บอสผู้พิทักษ์ Mantis',   count: 4, scale: 1.65, boss: 'CRIMSON MANTIS',  accent: '#f59e0b', sky: 'sunset', isBossFloor: true },
+  { floor: 5,  title: 'ชั้น 5: ระเบียงฟ้าโดรนสายฟ้า',    count: 7, scale: 1.95, boss: null,              accent: '#60a5fa', sky: 'sunset' },
+  { floor: 6,  title: 'ชั้น 6: กองพันไซเบอร์ไคจิน',      count: 7, scale: 2.25, boss: null,              accent: '#818cf8', sky: 'sunset' },
+  { floor: 7,  title: 'ชั้น 7: ป้อมปราการเหล็กกล้า',     count: 8, scale: 2.6,  boss: null,              accent: '#a78bfa', sky: 'sunset' },
+  { floor: 8,  title: 'ชั้น 8: บอสยักษ์ Thunder Titan',  count: 5, scale: 3.0,  boss: 'THUNDER TITAN',   accent: '#f97316', sky: 'night',  isBossFloor: true },
+  { floor: 9,  title: 'ชั้น 9: เขตพายุพลังงานสูง',       count: 8, scale: 3.45, boss: null,              accent: '#ec4899', sky: 'night' },
+  { floor: 10, title: 'ชั้น 10: กองทัพเงามืดโตเกียว',    count: 9, scale: 3.9,  boss: null,              accent: '#f43f5e', sky: 'night' },
+  { floor: 11, title: 'ชั้น 11: ประตูสู่ยอดบัลลังก์',    count: 9, scale: 4.4,  boss: null,              accent: '#e11d48', sky: 'night' },
+  { floor: 12, title: 'ชั้น 12: ยอดหอคอย Omega Shogun',  count: 5, scale: 5.0,  boss: 'OMEGA SHOGUN EX', accent: '#facc15', sky: 'night',  isBossFloor: true }
 ];
 
 export const CRAFT_ITEMS = [
@@ -240,6 +271,8 @@ export const MISSIONS = [
   { id: 'k10', label: 'ปราบไคจินครบ 10 ตัว', check: s => s.kills >= 10, prog: s => `${Math.min(10, s.kills)}/10`, reward: 4 },
   { id: 'b1', label: 'ปราบบอสครั้งแรก', check: s => s.bossKills >= 1, prog: s => `${Math.min(1, s.bossKills)}/1`, reward: 6 },
   { id: 'c3', label: 'คราฟต์ไอเทมครบ 3 ครั้ง', check: s => s.crafts >= 3, prog: s => `${Math.min(3, s.crafts)}/3`, reward: 4 },
+  { id: 't4', label: 'พิชิตหอคอยไรเดอร์ถึงชั้น 4', check: s => (s.towerBestFloor || 0) >= 4, prog: s => `${Math.min(4, s.towerBestFloor || 0)}/4`, reward: 5 },
+  { id: 't12', label: 'พิชิตยอดหอคอยไรเดอร์ชั้น 12!', check: s => (s.towerBestFloor || 0) >= 12, prog: s => `${Math.min(12, s.towerBestFloor || 0)}/12`, reward: 15 },
   { id: 'lv5', label: 'อัปถึง LV 5', check: s => s.lv >= 5, prog: s => `${Math.min(5, s.lv)}/5`, reward: 5 },
   { id: 'lv10', label: 'อัปถึง LV 10', check: s => s.lv >= 10, prog: s => `${Math.min(10, s.lv)}/10`, reward: 8 },
   { id: 'lv20', label: 'ถึง MAX LV 20 (ปลด AUTO!)', check: s => s.lv >= 20, prog: s => `${Math.min(20, s.lv)}/20`, reward: 15 }
