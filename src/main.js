@@ -1549,8 +1549,8 @@ function update(dt) {
         riderRig.slashArc.visible = false;
       } else {
         riderRig.body.rotation.y *= Math.max(0, 1 - dt * 16);
-        riderRig.rightArm.rotation.x = -swing * 0.45;
-        riderRig.rightArm.rotation.z *= Math.max(0, 1 - dt * 16);
+        riderRig.rightArm.rotation.x = -0.22 - swing * 0.34;
+        riderRig.rightArm.rotation.z += (0.24 - riderRig.rightArm.rotation.z) * Math.min(1, dt * 14);
         riderRig.leftArm.rotation.x = swing * 0.45;
         riderRig.slashArc.visible = false;
       }

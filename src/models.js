@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRuneSwordMesh } from './swordModel.js';
 
 function stdMat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -135,26 +136,12 @@ export function createChibiRider(driver) {
   rFist.position.y = -0.36;
   rightArm.add(rUpper, rFist);
 
-  // Driver Signature Rider Energy Katana (sleek gleaming silver-white edge + glowing core!)
-  const bladeCoreMat = stdMat(0xf8fafc, { emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.12, metalness: 0.85 });
-  const bladeEdgeMat = stdMat(col.fx, { emissive: col.fx, emissiveIntensity: 1.15, roughness: 0.1 });
-  const weapon = new THREE.Group();
-  weapon.position.set(0, -0.36, 0.12);
-  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.055, 0.36, 8), beltMat);
-  hilt.rotation.x = Math.PI / 2;
-  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 10), stdMat(0xfbbf24, { metalness: 0.8, roughness: 0.2 }));
-  tsuba.rotation.x = Math.PI / 2;
-  tsuba.position.z = 0.16;
-  const bladeLen = driver.rarity === 'SSR' ? 1.55 : 1.32;
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.11, bladeLen), bladeCoreMat);
-  blade.position.z = bladeLen / 2 + 0.17;
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 4), bladeCoreMat);
-  bladeTip.rotation.x = Math.PI / 2;
-  bladeTip.scale.set(0.55, 1.0, 1.0);
-  bladeTip.position.z = bladeLen + 0.27;
-  const energyEdge = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.042, bladeLen * 0.92), bladeEdgeMat);
-  energyEdge.position.set(0, 0.042, bladeLen / 2 + 0.17);
-  weapon.add(hilt, tsuba, blade, bladeTip, energyEdge);
+  // Custom 3D Sculpted Ancient Rune Sword (horned gold crossguard, amethyst gem, gold rune strip, hollow upper blade slot!)
+  const swordScale = driver.rarity === 'SSR' ? 1.36 : 1.26;
+  const weapon = createRuneSwordMesh(1.0);
+  weapon.scale.set(swordScale * 1.18, swordScale * 1.06, swordScale);
+  weapon.position.set(0.08, -0.36, 0.08);
+  weapon.rotation.set(-0.22, 0.16, -0.14);
   weapon.visible = true;
   rightArm.add(weapon);
   body.add(rightArm);
