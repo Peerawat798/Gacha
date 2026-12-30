@@ -303,14 +303,14 @@ export function createChibiRider(driver) {
   xHead.position.y = 1.58;
   xHead.renderOrder = 998;
 
-  const xRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.88, 24), xrayRingMat);
+  const xRing = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.94, 24), xrayRingMat);
   xRing.rotation.x = -Math.PI / 2;
   xRing.position.y = 0.08;
   xRing.renderOrder = 999;
 
-  const xMarker = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 4), xrayRingMat);
+  const xMarker = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.46, 4), xrayRingMat);
   xMarker.rotation.x = Math.PI;
-  xMarker.position.y = 2.65;
+  xMarker.position.y = 2.7;
   xMarker.renderOrder = 999;
 
   xrayGroup.add(xTorso, xHead, xRing, xMarker);
@@ -319,15 +319,15 @@ export function createChibiRider(driver) {
 
   let xrayAlpha = 0;
   function setXray(target, dt, t = 0) {
-    xrayAlpha += (target - xrayAlpha) * Math.min(1, dt * 10);
+    xrayAlpha += (target - xrayAlpha) * Math.min(1, dt * 12);
     if (xrayAlpha < 0.015) {
       xrayGroup.visible = false;
       return;
     }
     xrayGroup.visible = true;
-    xrayMat.opacity = xrayAlpha * 0.46;
-    xrayRingMat.opacity = xrayAlpha * 0.92;
-    xMarker.position.y = 2.62 + Math.sin(t * 7) * 0.14;
+    xrayMat.opacity = xrayAlpha * 0.62;
+    xrayRingMat.opacity = xrayAlpha * 0.96;
+    xMarker.position.y = 2.68 + Math.sin(t * 7) * 0.14;
     xMarker.rotation.y = t * 2.5;
   }
 

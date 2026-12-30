@@ -360,6 +360,7 @@ export function placeModel(parent, filename, opts = {}) {
     targetMaxDim = null,
     scaleMult = 1,
     occludable = false,
+    castShadow = true,
     onPlaced = null
   } = opts;
 
@@ -391,6 +392,10 @@ export function placeModel(parent, filename, opts = {}) {
 
       clone.scale.setScalar(s);
       clone.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+
+      if (!castShadow) {
+        clone.traverse(o => { if (o.isMesh) o.castShadow = false; });
+      }
 
       let uniqueMats = null;
       if (occludable) {

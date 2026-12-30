@@ -1,6 +1,6 @@
 export const MAX_LV = 20;
 export const WORLD_HALF = 18; // Combat arena spans -18..18
-export const TOKYO_HALF = 40; // Grand Multi-Block Tokyo Metropolis spans -40..40 (80x80!)
+export const TOKYO_HALF = 44; // Ultra-Dense Tokyo Metropolis playable core -44..44 (with 130x130 skyline!)
 
 export const TIME_PRESETS = {
   day: {

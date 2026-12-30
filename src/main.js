@@ -99,13 +99,13 @@ const host = el('canvasHost');
 const scene = new THREE.Scene();
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 host.appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(44, 4 / 3, 0.5, 220);
-camera.position.set(0, 14.8, 26.2);
+const camera = new THREE.PerspectiveCamera(46, 4 / 3, 0.5, 145);
+camera.position.set(0, 16.4, 28.5);
 
 // Lights
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
@@ -213,7 +213,7 @@ function applyTimeOfDay(key) {
   save.timeOfDay = preset.id;
   scene.background = new THREE.Color(preset.sky);
   const isCity = save.zone === 'tokyo';
-  const fogDensity = preset.id === 'night' ? (isCity ? 0.0078 : 0.017) : (isCity ? 0.0052 : 0.011);
+  const fogDensity = preset.id === 'night' ? (isCity ? 0.0062 : 0.017) : (isCity ? 0.0040 : 0.011);
   scene.fog = new THREE.FogExp2(preset.fog, fogDensity);
   ambientLight.color.setHex(preset.ambient);
   ambientLight.intensity = preset.ambientInt;
@@ -296,8 +296,8 @@ async function enterZone(zoneId) {
     riderRig.root.position.set(player.x, gy, player.z);
     riderRig.root.rotation.y = player.yaw;
   }
-  camera.position.set(player.x, 14.8, player.z + 11.8);
-  camera.lookAt(player.x, 0.85, player.z - 0.6);
+  camera.position.set(player.x, z.isSafe ? 16.4 : 13.8, player.z + (z.isSafe ? 14.0 : 11.2));
+  camera.lookAt(player.x, 1.0, player.z - (z.isSafe ? 1.6 : 0.6));
   isDead = false;
   stageKills = 0;
   el('deadOverlay').classList.add('hidden');
@@ -797,14 +797,18 @@ const joy = { active: false, dx: 0, dy: 0, id: null };
 
 // Reusable math objects for zero-GC camera-to-player occlusion tests
 const _occRay = new THREE.Ray();
+const _occBox = new THREE.Box3();
 const _occTarget = new THREE.Vector3();
 const _occDir = new THREE.Vector3();
 const _occHit = new THREE.Vector3();
 const _occSampleOffsets = [
-  [0, 0.35, 0],
+  [0, 0.25, 0],
   [0, 1.35, 0],
-  [-0.55, 1.0, 0],
-  [0.55, 1.0, 0]
+  [0, 2.35, 0],
+  [-1.35, 1.15, 0],
+  [1.35, 1.15, 0],
+  [0, 1.15, -0.95],
+  [0, 1.15, 0.95]
 ];
 
 function updateOcclusion(dt) {
@@ -818,9 +822,16 @@ function updateOcclusion(dt) {
     const b = occ.worldBox;
     if (!b || b.isEmpty()) continue;
 
+    // Slight horizontal padding so buildings begin fading smoothly BEFORE clipping the Rider
+    _occBox.copy(b);
+    _occBox.min.x -= 0.65;
+    _occBox.max.x += 0.65;
+    _occBox.min.z -= 0.65;
+    _occBox.max.z += 0.65;
+
     let hit = false;
 
-    // 1. Exact Camera-to-Rider sightline ray intersection test
+    // 1. Wide 7-point volumetric camera-to-Rider sightline ray test
     for (let i = 0; i < _occSampleOffsets.length; i++) {
       const [ox, oy, oz] = _occSampleOffsets[i];
       _occTarget.set(player.x + ox, oy, player.z + oz);
@@ -829,24 +840,35 @@ function updateOcclusion(dt) {
       if (distToRider < 0.01) continue;
       _occDir.divideScalar(distToRider);
       _occRay.set(camera.position, _occDir);
-      if (_occRay.intersectBox(b, _occHit)) {
+      if (_occRay.intersectBox(_occBox, _occHit)) {
         const hitDist = _occHit.distanceTo(camera.position);
-        if (hitDist < distToRider - 0.25) {
+        if (hitDist < distToRider - 0.15) {
           hit = true;
           break;
         }
       }
     }
 
-    // 2. Close proximity / overhang fade when Rider walks right beside or inside a building's edge
+    // 2. South-facing tall building projection & close-proximity guard (using exact Box3 .min.x/.max.x/.min.z/.max.z!)
     if (!hit) {
-      const margin = 1.65;
-      if (
-        player.x >= b.minX - margin &&
-        player.x <= b.maxX + margin &&
-        player.z >= b.minZ - margin &&
-        player.z <= b.maxZ + margin
-      ) {
+      const bH = b.max.y - b.min.y;
+      const proxMargin = 2.0;
+      const huggingWall =
+        player.x >= b.min.x - proxMargin &&
+        player.x <= b.max.x + proxMargin &&
+        player.z >= b.min.z - proxMargin &&
+        player.z <= b.max.z + proxMargin;
+
+      // Building sits between player and camera (south of player, z > player.z) and towers over the sightline
+      const southScreenBlock =
+        bH > 3.5 &&
+        b.max.z > player.z - 0.5 &&
+        b.min.z < camera.position.z - 1.0 &&
+        player.x >= b.min.x - 2.6 &&
+        player.x <= b.max.x + 2.6 &&
+        (b.min.z - player.z) < Math.min(11.5, bH * 0.72);
+
+      if (huggingWall || southScreenBlock) {
         hit = true;
       }
     }
@@ -855,21 +877,28 @@ function updateOcclusion(dt) {
 
     const targetFade = hit ? 1 : 0;
     const prevFade = occ.fade || 0;
-    const nextFade = prevFade + (targetFade - prevFade) * Math.min(1, dt * 8.5);
+    const nextFade = prevFade + (targetFade - prevFade) * Math.min(1, dt * 11.0);
     occ.fade = nextFade;
 
-    if (Math.abs(nextFade - prevFade) > 0.002 || (nextFade > 0.02 && prevFade <= 0.02) || (nextFade <= 0.02 && prevFade > 0.02)) {
-      const isFading = nextFade > 0.02;
+    const prevFading = prevFade > 0.02;
+    const isFading = nextFade > 0.02;
+    if (Math.abs(nextFade - prevFade) > 0.002 || isFading !== prevFading) {
       for (const m of occ.mats) {
         const origOpacity = m.userData?.origOpacity ?? 1;
         const origTransparent = m.userData?.origTransparent ?? false;
         const origDepthWrite = m.userData?.origDepthWrite ?? true;
         if (isFading) {
-          m.transparent = true;
+          if (!m.transparent) {
+            m.transparent = true;
+            m.needsUpdate = true;
+          }
           m.depthWrite = false;
-          m.opacity = origOpacity * (1 - nextFade * 0.74);
+          m.opacity = origOpacity * (1 - nextFade * 0.90);
         } else {
-          m.transparent = origTransparent;
+          if (m.transparent !== origTransparent) {
+            m.transparent = origTransparent;
+            m.needsUpdate = true;
+          }
           m.depthWrite = origDepthWrite;
           m.opacity = origOpacity;
         }
@@ -1252,17 +1281,17 @@ function update(dt) {
   }
   rings = rings.filter(r => r.life > 0);
 
-  // Locked Top-Down Angled 3D Camera (Smoothly zooms closer when inside a Tokyo building!)
+  // Locked Top-Down Angled 3D Camera (Wider Tokyo urban vista so packed buildings flank both sides!)
   const sx = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
   const sz = shake > 0 ? (Math.random() - 0.5) * 0.45 : 0;
-  const wantCamY = currentBuilding ? 10.4 : (save.zone === 'tokyo' ? 14.6 : 13.8);
-  const wantCamZOff = currentBuilding ? 8.1 : (save.zone === 'tokyo' ? 11.8 : 11.2);
+  const wantCamY = currentBuilding ? 11.0 : (save.zone === 'tokyo' ? 16.4 : 13.8);
+  const wantCamZOff = currentBuilding ? 8.6 : (save.zone === 'tokyo' ? 14.0 : 11.2);
   const targetCamX = player.x + sx;
   const targetCamZ = player.z + wantCamZOff + sz;
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 8);
   camera.position.y += (wantCamY - camera.position.y) * Math.min(1, dt * 6);
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 8);
-  camera.lookAt(player.x, 0.85, player.z - 0.6);
+  camera.lookAt(player.x, 1.0, player.z - (save.zone === 'tokyo' ? 1.6 : 0.6));
 
   // Fade occluding buildings & reveal Rider X-ray silhouette when behind/near structures!
   updateOcclusion(dt);
