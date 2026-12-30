@@ -10,6 +10,26 @@
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
+  <!-- FULLSCREEN LOADING OVERLAY (Waits for 100% of 3D Models & Textures) -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="loading-card">
+      <div class="loading-emblem">
+        <div class="emblem-ring"></div>
+        <div class="emblem-core">🏍️</div>
+      </div>
+      <div class="loading-title">HENSHIN CRAFT 3D</div>
+      <div class="loading-sub" id="loadingTitleSub">กำลังโหลดเมืองโตเกียวและทรัพยากร 3D...</div>
+      <div class="loading-bar-track">
+        <div id="loadingFill" class="loading-bar-fill" style="width: 4%"></div>
+      </div>
+      <div class="loading-meta">
+        <span id="loadingDetail">เตรียมโมเดล 3D และเท็กซ์เจอร์...</span>
+        <b id="loadingPct">0%</b>
+      </div>
+      <div class="loading-tip" id="loadingTip">💡 เคล็ดลับ: เดินเข้าใกล้ตู้กดน้ำ ตู้เกม ร้านราเมน หรือตู้โทรศัพท์ในเมืองเพื่อกดใช้งานได้!</div>
+    </div>
+  </div>
+
   <div class="app-shell">
     <!-- TOP BAR -->
     <header class="top-bar">
@@ -74,6 +94,7 @@
 
             <div class="hud-right">
               <div id="hudZone" class="zone-pill">🗼 กลางกรุงโตเกียว</div>
+              <div id="buffPill" class="buff-pill hidden"></div>
               <div id="bossHud" class="boss-hud hidden">
                 <div class="bar-label boss"><span id="bossName">BOSS</span><span id="bossHpText">0</span></div>
                 <div class="bar-track"><div id="bossHpBar" class="bar-fill boss"></div></div>
@@ -101,14 +122,16 @@
           </div>
         </div>
 
-        <!-- Tokyo Boulevard Quick-Walk Bar -->
+        <!-- Tokyo Metropolis Quick-Walk Bar -->
         <div id="cityNavBar" class="city-nav-bar">
           <span class="city-nav-lbl">🏙️ ไปโซน:</span>
           <button data-goto="summon_hall" class="city-chip highlight">🎰 โซน Summon</button>
           <button data-goto="rider_lab" class="city-chip">🛠️ โรงช่างคราฟต์</button>
           <button data-goto="warp_station" class="city-chip">🌀 ลานวาร์ปด่าน</button>
-          <button data-goto="rider_cafe" class="city-chip">☕ คาเฟ่ & ฮีล</button>
+          <button data-goto="rider_cafe" class="city-chip">🍜 ราเมน & คาเฟ่</button>
+          <button data-goto="conbini_shop" class="city-chip">🏪 คอนบินิ</button>
           <button data-goto="rider_hall" class="city-chip">🏆 เข็มขัด & สเตตัส</button>
+          <button data-goto="arcade_corner" class="city-chip">🕹️ ตู้เกม & ตู้กดน้ำ</button>
         </div>
 
         <!-- Touch Controls (Portrait iPad thumb friendly) -->

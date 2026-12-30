@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WORLD_HALF } from './data.js';
 import { buildTokyoMetropolis } from './tokyoHub.js';
+import { placeModel } from './assetLoader.js';
 
 function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -10,35 +11,6 @@ function mat(color, opts = {}) {
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 0
   });
-}
-
-function makeSakuraTree() {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 1.6, 8), mat(0x5c4033));
-  trunk.position.y = 0.8;
-  trunk.castShadow = true;
-  const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 1), mat(0xf9a8d4, { roughness: 0.8 }));
-  crown.position.y = 2.1;
-  crown.castShadow = true;
-  g.add(trunk, crown);
-  return g;
-}
-
-function makeStreetLamp(lampLights) {
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.4, 8), mat(0x1f2937, { metalness: 0.6 }));
-  pole.position.y = 1.7;
-  pole.castShadow = true;
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.24, 10, 8),
-    mat(0xfef08a, { emissive: 0xfef08a, emissiveIntensity: 0.9 })
-  );
-  bulb.position.y = 3.5;
-  const light = new THREE.PointLight(0xffdf80, 0, 12, 1.6);
-  light.position.set(0, 3.4, 0);
-  lampLights.push(light);
-  g.add(pole, bulb, light);
-  return g;
 }
 
 function makeStationPad(color) {
@@ -78,6 +50,7 @@ export function buildZoneWorld(zone) {
   const group = new THREE.Group();
   const obstacles = [];
   const boxObstacles = [];
+  const occluders = [];
   const stations = [];
   const lampLights = [];
   const winMats = [];
@@ -100,49 +73,76 @@ export function buildZoneWorld(zone) {
   borderFrame.position.y = 0.01;
   group.add(borderFrame);
 
+  // Use user's real 3D props inside combat stages too!
+  const registerOcc = ({ anchor, mats, worldBox }) => {
+    if (mats && mats.length) {
+      occluders.push({ group: anchor, mats, worldBox, fade: 0 });
+    }
+  };
+
   const obsPositions = [
     [-8, -6], [8, -6], [-8, 6], [8, 6], [0, -1], [-12, 1], [12, 1]
   ];
   obsPositions.forEach(([x, z], idx) => {
-    let mesh;
     if (zone.id === 'shibuya') {
-      mesh = makeSakuraTree();
+      const trees = ['Tree_Maple_Red.glb', 'Tree_Ginkgo_Gold.glb', 'Tree_Camphor.glb', 'Tree_Keyaki.glb'];
+      placeModel(group, trees[idx % trees.length], {
+        x, y: 0, z, rotY: idx * 1.1, targetHeight: 4.8, occludable: true, onPlaced: registerOcc
+      });
+      obstacles.push({ x, z, r: 1.15 });
     } else if (zone.id === 'bay') {
-      const col = idx % 2 === 0 ? 0xb45309 : 0x0369a1;
-      mesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.8, 1.8), mat(col, { roughness: 0.6 }));
-      mesh.position.y = 0.9;
-      mesh.castShadow = true;
+      if (idx % 3 === 0) {
+        placeModel(group, 'Cargo_Container.glb', {
+          x, y: 0, z, rotY: idx % 2 === 0 ? 0 : Math.PI / 2, targetHeight: 2.6, occludable: true, onPlaced: registerOcc
+        });
+        obstacles.push({ x, z, r: 1.8 });
+      } else if (idx % 3 === 1) {
+        placeModel(group, 'Tyre_Stack.glb', { x, y: 0, z, rotY: idx * 0.7, targetHeight: 1.5 });
+        obstacles.push({ x, z, r: 1.1 });
+      } else {
+        placeModel(group, 'Cardboard_Boxes.glb', { x, y: 0, z, rotY: idx * 0.5, targetHeight: 1.4 });
+        obstacles.push({ x, z, r: 1.1 });
+      }
     } else if (zone.id === 'bridge') {
-      mesh = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.2, 2.0), mat(0x475569, { metalness: 0.4 }));
-      mesh.position.y = 1.1;
-      mesh.castShadow = true;
+      if (idx % 2 === 0) {
+        placeModel(group, 'Sandbag_Wall.glb', { x, y: 0, z, rotY: idx * 0.8, targetHeight: 1.35 });
+        obstacles.push({ x, z, r: 1.35 });
+      } else {
+        placeModel(group, 'Tyre_Stack.glb', { x, y: 0, z, rotY: idx * 0.6, targetHeight: 1.55 });
+        obstacles.push({ x, z, r: 1.15 });
+      }
     } else {
-      mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 2.6, 8), mat(0x4338ca, { emissive: 0x312e81, emissiveIntensity: 0.4 }));
-      mesh.position.y = 1.3;
-      mesh.castShadow = true;
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.95, 1.15, 2.8, 8),
+        mat(0x4338ca, { emissive: 0x312e81, emissiveIntensity: 0.45 })
+      );
+      pillar.position.set(x, 1.4, z);
+      pillar.castShadow = true;
+      group.add(pillar);
+      obstacles.push({ x, z, r: 1.3 });
     }
-    mesh.position.x = x;
-    mesh.position.z = z;
-    group.add(mesh);
-    obstacles.push({ x, z, r: 1.3 });
   });
 
-  [[-14, -14], [14, -14], [-14, 14], [14, 14]].forEach(([x, z]) => {
-    const lp = makeStreetLamp(lampLights);
-    lp.position.set(x, 0, z);
-    group.add(lp);
+  // Real Tokyo Street Lamps at combat arena corners
+  [[-14, -14, Math.PI / 4], [14, -14, -Math.PI / 4], [-14, 14, Math.PI * 0.75], [14, 14, -Math.PI * 0.75]].forEach(([x, z, rot]) => {
+    placeModel(group, 'Road_Lamp.glb', { x, y: 0, z, rotY: rot, targetHeight: 4.6 });
+    const light = new THREE.PointLight(0xffdf80, 0, 14, 1.5);
+    light.position.set(x, 4.2, z);
+    lampLights.push(light);
+    group.add(light);
   });
 
   const ret = makeStationPad(0x38bdf8);
   ret.group.position.set(0, 0, 14);
   group.add(ret.group);
-  stations.push({ id: 'warp', label: 'กลับเมืองโตเกียว / เลือกด่าน', icon: '🗼', x: 0, z: 14, r: 2.3, action: 'stageModal', mesh: ret });
+  stations.push({ id: 'warp', label: 'กลับเมืองโตเกียว / เลือกด่าน', icon: '🗼', x: 0, z: 14, r: 2.5, action: 'stageModal', mesh: ret });
 
   return {
     group,
     halfSize: WORLD_HALF,
     obstacles,
     boxObstacles,
+    occluders,
     stations,
     buildings: [],
     lampLights,

@@ -3,7 +3,7 @@ import { MAX_LV, WORLD_HALF, TIME_PRESETS, DRIVERS, ZONES, CRAFT_ITEMS, MISSIONS
 import { createSFX } from './audio.js';
 import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createDropMesh } from './models.js';
 import { buildZoneWorld } from './world.js';
-import { updateAssetGlowForTime } from './assetLoader.js';
+import { updateAssetGlowForTime, beginLoadBatch, waitForLoadBatch, clearWorldAssetInstances } from './assetLoader.js';
 
 const el = id => document.getElementById(id);
 const SAVE_KEY = 'henshin_3d_tokyo_v1';
@@ -69,6 +69,10 @@ const expNeeded = lv => Math.floor(42 * Math.pow(lv, 1.3));
 const isAutoUnlocked = () => save.lv >= MAX_LV || save.devMode;
 const sfx = createSFX(() => save.sound);
 
+// Active temporary buffs from Tokyo vending machines, diner, ramen & motorcycle!
+const activeBuffs = { speed: 0, atk: 0, def: 0 };
+const stationCds = {};
+
 function getDerived() {
   const drv = getDriver(save.currentDriver);
   const stars = save.driverStars[drv.id] || 1;
@@ -76,12 +80,15 @@ function getDerived() {
   const baseHp = 115 + (save.lv - 1) * 20 + save.stats.hp * 26 + save.items.defPlate * 18;
   const baseAtk = 18 + (save.lv - 1) * 4 + save.stats.atk * 5 + save.items.atkChip * 6;
   const baseDef = 5 + (save.lv - 1) * 1.3 + save.stats.def * 2.5 + save.items.defPlate * 3;
+  const atkBuffM = activeBuffs.atk > 0 ? 1.2 : 1.0;
+  const defBuffM = activeBuffs.def > 0 ? 1.25 : 1.0;
+  const spdBuffM = activeBuffs.speed > 0 ? 1.3 : 1.0;
   return {
     maxHp: Math.round(baseHp * drv.hpM * starM),
-    atk: Math.round(baseAtk * drv.atkM * starM),
-    def: Math.round(baseDef * drv.defM * starM),
+    atk: Math.round(baseAtk * drv.atkM * starM * atkBuffM),
+    def: Math.round(baseDef * drv.defM * starM * defBuffM),
     crit: Math.min(65, 10 + save.stats.spd * 3 + (drv.rarity === 'SSR' ? 12 : drv.rarity === 'SR' ? 6 : 0)),
-    speed: (7.4 + save.stats.spd * 0.28) * drv.spdM
+    speed: (7.6 + save.stats.spd * 0.28) * drv.spdM * spdBuffM
   };
 }
 
@@ -97,8 +104,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 host.appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(44, 4 / 3, 0.5, 165);
-camera.position.set(0, 14.5, 21.4);
+const camera = new THREE.PerspectiveCamera(44, 4 / 3, 0.5, 220);
+camera.position.set(0, 14.8, 26.2);
 
 // Lights
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
@@ -149,6 +156,8 @@ const player = {
 let autoPlay = false;
 let godMode = false;
 let isDead = false;
+let isLoading = true;
+let zoneLoadToken = 0;
 let clockTime = 0;
 let shake = 0;
 let stageKills = 0;
@@ -166,12 +175,45 @@ let projectiles = [];
 let rings = []; // 3D expanding shockwaves / particles
 let popups = [];
 
+const LOADING_TIPS = [
+  '💡 เคล็ดลับ: เดินเข้าใกล้ตู้กดน้ำ ตู้เกม ร้านราเมน คอนบินิ หรือตู้โทรศัพท์ในเมืองเพื่อกดใช้งานได้!',
+  '💡 เคล็ดลับ: เมื่อเดินอ้อมหลังหรือใกล้ตึก ตึกจะโปร่งแสงอัตโนมัติพร้อมเงาเรืองแสงให้เห็นตัวละครชัดตลอดเวลา!',
+  '💡 เคล็ดลับ: ลองเดินสำรวจตรอกซอกซอยฝั่งตะวันออกและตะวันตกของโตเกียวเพื่อค้นลังวัตถุดิบฟรี!',
+  '💡 เคล็ดลับ: กินเบอร์เกอร์ที่ร้าน Diner (+20% ATK) หรือกดเครื่องดื่มที่ตู้ก่อนวาร์ปไปสู้บอสจะช่วยให้ชนะง่ายขึ้น!'
+];
+
+function setLoadingUI(pct, detail, subTitle = null) {
+  const fill = el('loadingFill');
+  const pctEl = el('loadingPct');
+  const detEl = el('loadingDetail');
+  const subEl = el('loadingTitleSub');
+  if (fill) fill.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+  if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
+  if (detEl && detail) detEl.textContent = detail;
+  if (subEl && subTitle) subEl.textContent = subTitle;
+}
+
+function showLoadingOverlay(zone) {
+  const ov = el('loadingOverlay');
+  if (!ov) return;
+  ov.classList.remove('fade-out', 'hidden');
+  const tipEl = el('loadingTip');
+  if (tipEl) tipEl.textContent = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)];
+  setLoadingUI(6, 'กำลังโหลดโมเดล 3D และเท็กซ์เจอร์...', `กำลังเตรียม ${zone.icon} ${zone.name}...`);
+}
+
+function hideLoadingOverlay() {
+  const ov = el('loadingOverlay');
+  if (!ov) return;
+  ov.classList.add('fade-out');
+}
+
 function applyTimeOfDay(key) {
   const preset = TIME_PRESETS[key] || TIME_PRESETS.day;
   save.timeOfDay = preset.id;
   scene.background = new THREE.Color(preset.sky);
   const isCity = save.zone === 'tokyo';
-  const fogDensity = preset.id === 'night' ? (isCity ? 0.0095 : 0.017) : (isCity ? 0.0065 : 0.011);
+  const fogDensity = preset.id === 'night' ? (isCity ? 0.0078 : 0.017) : (isCity ? 0.0052 : 0.011);
   scene.fog = new THREE.FogExp2(preset.fog, fogDensity);
   ambientLight.color.setHex(preset.ambient);
   ambientLight.intensity = preset.ambientInt;
@@ -212,30 +254,53 @@ function clearDynamicEntities() {
   rings = [];
 }
 
-function enterZone(zoneId) {
+async function enterZone(zoneId) {
   const z = getZone(zoneId);
   if (!z.isSafe && save.lv < z.reqLv && !save.devMode) {
     showToast(`🔒 ต้องมีอย่างน้อย LV ${z.reqLv} เพื่อเข้า "${z.name}"`);
     return;
   }
+
+  const myToken = ++zoneLoadToken;
+  isLoading = true;
+  el('stageModal').classList.add('hidden');
+  showLoadingOverlay(z);
+
   save.zone = z.id;
   currentBuilding = null;
   walkQueue = [];
   walkArrivalTab = null;
   clearDynamicEntities();
+  clearWorldAssetInstances();
   if (worldData) scene.remove(worldData.group);
+
+  let highestPct = 6;
+  beginLoadBatch(({ doneModels, totalModels, doneTex, totalTex, pct }) => {
+    if (myToken !== zoneLoadToken) return;
+    highestPct = Math.max(highestPct, Math.min(96, pct));
+    setLoadingUI(
+      highestPct,
+      `โมเดล 3D: ${doneModels}/${totalModels} • เท็กซ์เจอร์: ${doneTex}/${totalTex}`
+    );
+  });
+
   worldData = buildZoneWorld(z);
   scene.add(worldData.group);
   applyTimeOfDay(save.timeOfDay);
 
   player.x = 0;
-  player.z = z.isSafe ? 7.2 : 11.5;
-  player.yaw = Math.PI; // face north straight down Tokyo Boulevard toward 13_Glass tower!
-  camera.position.set(player.x, 14.5, player.z + 11.6);
+  player.z = z.isSafe ? 14.5 : 11.5;
+  player.yaw = Math.PI; // face north across Shibuya Scramble Crossing straight toward 13_Glass!
+  if (riderRig) {
+    const gy = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
+    riderRig.root.position.set(player.x, gy, player.z);
+    riderRig.root.rotation.y = player.yaw;
+  }
+  camera.position.set(player.x, 14.8, player.z + 11.8);
+  camera.lookAt(player.x, 0.85, player.z - 0.6);
   isDead = false;
   stageKills = 0;
   el('deadOverlay').classList.add('hidden');
-  el('stageModal').classList.add('hidden');
   const navBar = el('cityNavBar');
   if (navBar) navBar.classList.toggle('hidden', !z.isSafe);
 
@@ -247,11 +312,25 @@ function enterZone(zoneId) {
     for (let i = 0; i < 4; i++) spawnEnemy(false);
   }
   spawnTimer = 2.4;
-  sfx.warp();
-  spawnRing(player.x, player.z, 0x38bdf8, 2.4);
-  showToast(`${z.icon} วาร์ปมาที่: ${z.name}`);
   persist();
   updateAllUI();
+
+  // Wait for 100% of GLB models AND WebP textures in this zone to finish loading!
+  await waitForLoadBatch(28000);
+  if (myToken !== zoneLoadToken) return;
+
+  // Re-apply time-of-day glow to all newly placed building instances & compile shaders cleanly
+  applyTimeOfDay(save.timeOfDay);
+  setLoadingUI(100, 'โหลดทรัพยากรครบ 100% พร้อมลุย!');
+  renderer.render(scene, camera);
+  await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+  if (myToken !== zoneLoadToken) return;
+
+  isLoading = false;
+  hideLoadingOverlay();
+  sfx.warp();
+  spawnRing(player.x, player.z, 0x38bdf8, 2.6);
+  showToast(`${z.icon} ยินดีต้อนรับสู่: ${z.name}`);
 }
 
 function findSafeSpot(minDistFromPlayer = 4) {
@@ -418,7 +497,7 @@ function handleKill(e) {
 }
 
 function doAttack() {
-  if (isDead || player.atkCd > 0) return;
+  if (isLoading || isDead || player.atkCd > 0) return;
   if (nearStation && save.zone === 'tokyo') {
     triggerStation(nearStation);
     return;
@@ -493,7 +572,7 @@ function showCutin(title, sub, borderHex) {
 }
 
 function doSkill() {
-  if (isDead) return;
+  if (isLoading || isDead) return;
   if (player.sp < 100) {
     showToast(`⚡ เกจ SP ยังไม่เต็ม (${Math.floor(player.sp)}%)`);
     return;
@@ -520,6 +599,7 @@ function doSkill() {
 }
 
 function usePotion() {
+  if (isLoading) return;
   if (save.items.potion <= 0) return showToast('💊 ไม่มียา ไปคราฟต์เพิ่มได้ที่แท็บคราฟต์');
   const d = getDerived();
   if (player.hp >= d.maxHp) return;
@@ -547,15 +627,149 @@ function equipDriver(id, isNew = false) {
 }
 
 function triggerStation(st) {
-  if (st.action === 'stageModal') openStageModal();
-  else if (st.action === 'heal') {
-    player.hp = getDerived().maxHp;
+  if (isLoading) return;
+  const d = getDerived();
+  const now = performance.now() / 1000;
+  const cdLeft = (stationCds[st.id] || 0) - now;
+
+  if (st.action === 'stageModal') {
+    openStageModal();
+    return;
+  }
+  if (st.action === 'heal') {
+    player.hp = d.maxHp;
     player.sp = 100;
     sfx.heal();
-    spawnRing(player.x, player.z, 0x10b981, 2.6);
+    spawnRing(player.x, player.z, 0x10b981, 2.8);
     addPopup3D(player.x, 2.2, player.z, 'FULL HP & SP!', '#34d399');
+    showToast('🍜 พักฟื้นที่คาเฟ่/ราเมน HP & SP เต็ม 100%!');
     if (st.tab) switchTab(st.tab, true);
-  } else if (st.tab) {
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'vending_speed') {
+    if (save.gold < 15) return showToast('🪙 ทองไม่พอ! ตู้กดน้ำต้องใช้ 15G');
+    save.gold -= 15;
+    player.hp = Math.min(d.maxHp, player.hp + Math.round(d.maxHp * 0.5));
+    player.sp = Math.min(100, player.sp + 40);
+    activeBuffs.speed = Math.max(activeBuffs.speed, 60);
+    sfx.pickup();
+    spawnRing(player.x, player.z, 0x38bdf8, 2.4);
+    addPopup3D(player.x, 2.2, player.z, '🥤 SPD +30% (60s)!', '#38bdf8');
+    showToast('🥤 กดเครื่องดื่มไรเดอร์สำเร็จ! ฟื้นพลัง + บัฟวิ่งเร็ว +30% (60 วินาที)');
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'vending_coffee') {
+    if (save.gold < 15) return showToast('🪙 ทองไม่พอ! ตู้กาแฟ/นมต้องใช้ 15G');
+    save.gold -= 15;
+    player.hp = Math.min(d.maxHp, player.hp + Math.round(d.maxHp * 0.4));
+    player.sp = Math.min(100, player.sp + 60);
+    activeBuffs.def = Math.max(activeBuffs.def, 60);
+    sfx.heal();
+    spawnRing(player.x, player.z, 0x14b8a6, 2.4);
+    addPopup3D(player.x, 2.2, player.z, '☕ DEF +25% (60s)!', '#2dd4bf');
+    showToast('☕ กาแฟร้อน/นมสดโตเกียว! เติม SP + บัฟป้องกัน DEF +25% (60 วินาที)');
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'ramen_buff') {
+    if (save.gold < 25) return showToast('🪙 ทองไม่พอ! ชุดอาหารพิเศษต้องใช้ 25G');
+    save.gold -= 25;
+    activeBuffs.atk = Math.max(activeBuffs.atk, 90);
+    player.hp = getDerived().maxHp;
+    player.sp = 100;
+    sfx.levelUp();
+    spawnRing(player.x, player.z, 0xf97316, 2.8);
+    addPopup3D(player.x, 2.3, player.z, '🍔 ATK +20% (90s)!', '#fb923c');
+    showToast('🍔 อิ่มอร่อยเต็มพิกัด! HP/SP เต็ม + บัฟโจมตี ATK +20% (90 วินาที)');
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'conbini') {
+    if (save.gold < 20) return showToast('🪙 ทองไม่พอ! ยาฟื้นพลังคอนบินิราคา 20G');
+    save.gold -= 20;
+    save.items.potion = (save.items.potion || 0) + 1;
+    sfx.pickup();
+    spawnRing(player.x, player.z, 0x22c55e, 2.2);
+    addPopup3D(player.x, 2.2, player.z, '💊 ยาฟื้นพลัง +1!', '#4ade80');
+    showToast(`🏪 ซื้อยาฟื้นพลังจากคอนบินิสำเร็จ! (ตอนนี้มี ${save.items.potion} ขวด)`);
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'arcade') {
+    if (cdLeft > 0) return showToast(`🕹️ ตู้เกมกำลังรีเซ็ต รออีก ${Math.ceil(cdLeft)} วินาที`);
+    stationCds[st.id] = now + 12;
+    const jackpot = Math.random() < 0.22;
+    save.gold += jackpot ? 45 : 20;
+    player.sp = Math.min(100, player.sp + 25);
+    if (jackpot) save.crystals += 1;
+    sfx.gacha(jackpot);
+    spawnRing(player.x, player.z, jackpot ? 0xfbbf24 : 0x38bdf8, jackpot ? 3.5 : 2.3);
+    addPopup3D(player.x, 2.3, player.z, jackpot ? '🕹️ JACKPOT +45G +1💠!' : '🕹️ WIN! +20G +25%SP', jackpot ? '#fde047' : '#7dd3fc');
+    showToast(jackpot ? '🎉 ชนะตู้เกม Card Battle แจ็กพอต! รับ +45G และ +1💠 คริสตัล!' : '🕹️ ชนะการ์ดแบตเทิล! รับ +20G และ +25% SP');
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.action === 'poster') {
+    if (cdLeft <= 0) {
+      stationCds[st.id] = now + 35;
+      save.gold += 15;
+      sfx.pickup();
+      addPopup3D(player.x, 2.2, player.z, '🎬 ข่าวอีเว้น +15G!', '#fde047');
+      persist();
+      updateAllUI();
+    }
+    showCutin('EVENT: OVERLORD', 'ตู้กาชาอีเว้นการันตี SSR ครบ 30 โรล • ฟาร์มคริสตัลสายฟรีได้ทุกด่าน!', 0xfbbf24);
+    showToast('🎬 โปสเตอร์อีเว้น: Golden Overlord & Crimson Eclipse เปิดอัญเชิญที่ลาน Summon!');
+    return;
+  }
+  if (st.action === 'bike') {
+    activeBuffs.speed = Math.max(activeBuffs.speed, 45);
+    sfx.henshin();
+    spawnRing(player.x, player.z, 0xef4444, 3.2);
+    addPopup3D(player.x, 2.3, player.z, '🏍️ TURBO +30% SPD!', '#f87171');
+    showToast('🏍️ บรื้นนน! เบิ้ลเครื่องมอเตอร์ไซค์ไรเดอร์ รับบัฟวิ่งเร็ว +30% (45 วินาที)!');
+    updateHUD();
+    return;
+  }
+  if (st.action === 'phone') {
+    sfx.pickup();
+    const today = new Date().toISOString().slice(0, 10);
+    if (save.lastDaily !== today) {
+      save.lastDaily = today;
+      save.crystals += 3;
+      spawnRing(player.x, player.z, 0xec4899, 2.8);
+      addPopup3D(player.x, 2.3, player.z, '📞 สายด่วน +3💠 ฟรี!', '#f472b6');
+      showToast('📞 รับสายจากฐานทัพไรเดอร์! ส่งเสบียงรายวัน +3💠 คริสตัลให้แล้ว!');
+      persist();
+      updateAllUI();
+      return;
+    }
+    showToast('📞 สายด่วนไรเดอร์: กำลังเปิดแผนที่วาร์ปด่วนให้ครับ!');
+    openStageModal();
+    return;
+  }
+  if (st.action === 'alley_loot') {
+    if (cdLeft > 0) return showToast(`📦 ลังซัพพลายในตรอกเพิ่งเก็บไป รอเติมอีก ${Math.ceil(cdLeft)} วินาที`);
+    stationCds[st.id] = now + 30;
+    save.gold += 25;
+    save.mats.scrap += 1;
+    save.mats.bio += 1;
+    sfx.pickup();
+    spawnRing(player.x, player.z, 0xfacc15, 2.4);
+    addPopup3D(player.x, 2.2, player.z, '📦 +25G 🔩+1 🧬+1', '#fde047');
+    showToast('📦 สำรวจตรอกโตเกียวเจอลังซัพพลาย! รับ +25G, 🔩เศษโลหะ +1, 🧬แกนชีวภาพ +1');
+    persist();
+    updateAllUI();
+    return;
+  }
+  if (st.tab) {
     switchTab(st.tab, true);
   }
 }
@@ -576,10 +790,97 @@ function hurtPlayer(raw) {
 }
 
 // ============================================================
-// 5. UPDATE LOOP (60fps 3D)
+// 5. UPDATE LOOP (60fps 3D) + BUILDING OCCLUSION SEE-THROUGH
 // ============================================================
 const keys = {};
 const joy = { active: false, dx: 0, dy: 0, id: null };
+
+// Reusable math objects for zero-GC camera-to-player occlusion tests
+const _occRay = new THREE.Ray();
+const _occTarget = new THREE.Vector3();
+const _occDir = new THREE.Vector3();
+const _occHit = new THREE.Vector3();
+const _occSampleOffsets = [
+  [0, 0.35, 0],
+  [0, 1.35, 0],
+  [-0.55, 1.0, 0],
+  [0.55, 1.0, 0]
+];
+
+function updateOcclusion(dt) {
+  if (!worldData || !worldData.occluders || worldData.occluders.length === 0) {
+    if (riderRig?.setXray) riderRig.setXray(0, dt, clockTime);
+    return;
+  }
+
+  let anyOccluded = false;
+  for (const occ of worldData.occluders) {
+    const b = occ.worldBox;
+    if (!b || b.isEmpty()) continue;
+
+    let hit = false;
+
+    // 1. Exact Camera-to-Rider sightline ray intersection test
+    for (let i = 0; i < _occSampleOffsets.length; i++) {
+      const [ox, oy, oz] = _occSampleOffsets[i];
+      _occTarget.set(player.x + ox, oy, player.z + oz);
+      _occDir.subVectors(_occTarget, camera.position);
+      const distToRider = _occDir.length();
+      if (distToRider < 0.01) continue;
+      _occDir.divideScalar(distToRider);
+      _occRay.set(camera.position, _occDir);
+      if (_occRay.intersectBox(b, _occHit)) {
+        const hitDist = _occHit.distanceTo(camera.position);
+        if (hitDist < distToRider - 0.25) {
+          hit = true;
+          break;
+        }
+      }
+    }
+
+    // 2. Close proximity / overhang fade when Rider walks right beside or inside a building's edge
+    if (!hit) {
+      const margin = 1.65;
+      if (
+        player.x >= b.minX - margin &&
+        player.x <= b.maxX + margin &&
+        player.z >= b.minZ - margin &&
+        player.z <= b.maxZ + margin
+      ) {
+        hit = true;
+      }
+    }
+
+    if (hit) anyOccluded = true;
+
+    const targetFade = hit ? 1 : 0;
+    const prevFade = occ.fade || 0;
+    const nextFade = prevFade + (targetFade - prevFade) * Math.min(1, dt * 8.5);
+    occ.fade = nextFade;
+
+    if (Math.abs(nextFade - prevFade) > 0.002 || (nextFade > 0.02 && prevFade <= 0.02) || (nextFade <= 0.02 && prevFade > 0.02)) {
+      const isFading = nextFade > 0.02;
+      for (const m of occ.mats) {
+        const origOpacity = m.userData?.origOpacity ?? 1;
+        const origTransparent = m.userData?.origTransparent ?? false;
+        const origDepthWrite = m.userData?.origDepthWrite ?? true;
+        if (isFading) {
+          m.transparent = true;
+          m.depthWrite = false;
+          m.opacity = origOpacity * (1 - nextFade * 0.74);
+        } else {
+          m.transparent = origTransparent;
+          m.depthWrite = origDepthWrite;
+          m.opacity = origOpacity;
+        }
+      }
+    }
+  }
+
+  if (riderRig?.setXray) {
+    riderRig.setXray(anyOccluded ? 1 : 0, dt, clockTime);
+  }
+}
 
 function resolveObstaclePush(ent, r) {
   if (!worldData) return;
@@ -625,36 +926,74 @@ function resolveObstaclePush(ent, r) {
 }
 
 function startCityAutoWalk(buildingId) {
-  if (save.zone !== 'tokyo' || !worldData) return;
+  if (isLoading || save.zone !== 'tokyo' || !worldData) return;
   const target = worldData.buildings.find(b => b.id === buildingId);
   if (!target) return;
 
-  const destMap = {
-    summon_hall: { x: 8.6, z: -7.2, tab: 'gacha' },
-    rider_lab: { x: -8.6, z: -7.2, tab: 'craft' },
-    warp_station: { x: 0, z: -14.8, tab: 'stageModal' },
-    rider_cafe: { x: -8.4, z: 14.2, tab: 'missions' },
-    rider_hall: { x: 8.4, z: 14.2, tab: 'drivers' }
-  };
-  const dest = destMap[buildingId] || { x: target.cx, z: target.cz, tab: null };
+  const CROSSWALK_ZS = [-15.5, -4.5, 4.1, 13.9, 26.5];
+  const nearestCrosswalkZ = z => CROSSWALK_ZS.reduce((best, cz) => (Math.abs(cz - z) < Math.abs(best - z) ? cz : best), CROSSWALK_ZS[0]);
 
+  const entryZ = target.entryZ ?? target.cz;
   const pts = [];
-  // Route smoothly down the clear central Tokyo Boulevard (x = 0), then turn onto the slate plaza!
-  if (Math.abs(player.x) > 4.2) {
-    pts.push({ x: 0, z: player.z });
+  const sameSide =
+    Math.abs(player.x) > 4.6 &&
+    Math.abs(player.x) < 19.5 &&
+    Math.abs(target.cx) > 4.6 &&
+    Math.sign(player.x) === Math.sign(target.cx);
+
+  if (sameSide) {
+    // Both on the same East/West promenade: glide straight down the clear sidewalk lane (x = ±8.8)!
+    const laneX = Math.sign(target.cx) * 8.8;
+    pts.push({ x: laneX, z: player.z });
+    pts.push({ x: laneX, z: target.cz });
+    pts.push({ x: target.cx, z: target.cz });
+  } else {
+    // 1. Exit current sidewalk/alley cleanly via open crosswalk onto central avenue (x = 0)
+    if (Math.abs(player.x) > 19.5) {
+      pts.push({ x: player.x, z: 9.0 });
+      pts.push({ x: 0, z: 9.0 });
+    } else if (Math.abs(player.x) > 4.6) {
+      const laneX = Math.sign(player.x) * 8.8;
+      const exitZ = nearestCrosswalkZ(player.z);
+      pts.push({ x: laneX, z: player.z });
+      pts.push({ x: laneX, z: exitZ });
+      pts.push({ x: 0, z: exitZ });
+    }
+
+    // 2. Travel down central Tokyo Avenue (x = 0) to the target's open crosswalk!
+    const lastZ = pts.length ? pts[pts.length - 1].z : player.z;
+    if (Math.abs(entryZ - lastZ) > 1.5) {
+      pts.push({ x: 0, z: entryZ });
+    }
+
+    // 3. Turn cleanly onto the target sidewalk lane, then glide right to the station!
+    if (Math.abs(target.cx) > 4.6) {
+      const destLaneX = Math.sign(target.cx) * 8.8;
+      pts.push({ x: destLaneX, z: entryZ });
+      if (Math.abs(target.cz - entryZ) > 1.2) {
+        pts.push({ x: destLaneX, z: target.cz });
+      }
+    }
+    pts.push({ x: target.cx, z: target.cz });
   }
-  if (Math.abs(dest.z - player.z) > 2.0) {
-    pts.push({ x: 0, z: dest.z });
-  }
-  pts.push({ x: dest.x, z: dest.z });
 
   walkQueue = pts;
-  walkArrivalTab = dest.tab;
+  walkArrivalTab = target.tab ?? null;
   showToast(`🚶 กำลังเดินไปยัง ${target.icon} ${target.name}...`);
 }
 
 function update(dt) {
   clockTime += dt;
+  if (isLoading) {
+    updateHUD();
+    return;
+  }
+
+  // Tick down active Tokyo city buffs
+  if (activeBuffs.speed > 0) activeBuffs.speed = Math.max(0, activeBuffs.speed - dt);
+  if (activeBuffs.atk > 0) activeBuffs.atk = Math.max(0, activeBuffs.atk - dt);
+  if (activeBuffs.def > 0) activeBuffs.def = Math.max(0, activeBuffs.def - dt);
+
   if (shake > 0) shake -= dt;
   if (player.atkCd > 0) player.atkCd -= dt;
   if (player.atkTimer > 0) player.atkTimer -= dt;
@@ -699,7 +1038,7 @@ function update(dt) {
       const dx = wp.x - player.x;
       const dz = wp.z - player.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.75) {
+      if (dist < 0.8) {
         walkQueue.shift();
         if (walkQueue.length === 0 && walkArrivalTab) {
           if (walkArrivalTab === 'stageModal') openStageModal();
@@ -754,9 +1093,9 @@ function update(dt) {
     }
     resolveObstaclePush(player, 0.54);
 
-    // Animate 3D Chibi Rider (with smooth elevation on raised Tokyo Slate Sidewalks!)
+    // Animate 3D Chibi Rider (with exact road vs sidewalk elevation!)
     if (riderRig) {
-      const groundY = save.zone === 'tokyo' && (Math.abs(player.x) > 4.4 || player.z < -12.6) ? 0.12 : 0.02;
+      const groundY = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
       riderRig.root.position.set(player.x, groundY, player.z);
       riderRig.root.rotation.y = player.yaw;
       riderRig.root.visible = !(player.invuln > 0 && Math.floor(clockTime * 18) % 2 === 0);
@@ -925,6 +1264,9 @@ function update(dt) {
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 8);
   camera.lookAt(player.x, 0.85, player.z - 0.6);
 
+  // Fade occluding buildings & reveal Rider X-ray silhouette when behind/near structures!
+  updateOcclusion(dt);
+
   // Keep Directional Shadow Box centered on Player
   sunLight.target.position.set(player.x, 0, player.z);
   const preset = TIME_PRESETS[save.timeOfDay] || TIME_PRESETS.day;
@@ -1002,6 +1344,21 @@ function updateHUD() {
   el('hudZone').textContent = currentBuilding
     ? `${currentBuilding.icon} ${currentBuilding.name}`
     : `${z.icon} ${z.name}`;
+
+  const bp = el('buffPill');
+  if (bp) {
+    const parts = [];
+    if (activeBuffs.speed > 0) parts.push(`⚡SPD ${Math.ceil(activeBuffs.speed)}s`);
+    if (activeBuffs.atk > 0) parts.push(`🔥ATK ${Math.ceil(activeBuffs.atk)}s`);
+    if (activeBuffs.def > 0) parts.push(`🛡️DEF ${Math.ceil(activeBuffs.def)}s`);
+    if (parts.length) {
+      bp.textContent = parts.join(' • ');
+      bp.classList.remove('hidden');
+    } else {
+      bp.classList.add('hidden');
+    }
+  }
+
   el('hudHpText').textContent = `${Math.max(0, Math.round(player.hp))}/${d.maxHp}`;
   el('hudHpBar').style.width = `${Math.max(0, Math.min(100, (player.hp / d.maxHp) * 100))}%`;
   el('hudSpText').textContent = `${Math.floor(player.sp)}%`;
@@ -1367,8 +1724,8 @@ el('devGod').onclick = () => {
   el('devGod').textContent = `🛡 อมตะ: ${godMode ? 'เปิด' : 'ปิด'}`;
 };
 el('devFull').onclick = () => { player.hp = getDerived().maxHp; player.sp = 100; sfx.heal(); };
-el('devBoss').onclick = () => {
-  if (getZone(save.zone).isSafe) enterZone('shibuya');
+el('devBoss').onclick = async () => {
+  if (getZone(save.zone).isSafe) await enterZone('shibuya');
   spawnEnemy(true);
 };
 el('devLv').onclick = () => {

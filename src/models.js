@@ -276,7 +276,62 @@ export function createChibiRider(driver) {
 
   body.add(head);
 
-  return { root, body, leftLeg, rightLeg, leftArm, rightArm, weapon, slashArc, scarfPivot, head, halo };
+  // Always-Visible X-Ray Silhouette (fades in smoothly when occluded behind/near buildings!)
+  const xrayGroup = new THREE.Group();
+  const xrayMat = new THREE.MeshBasicMaterial({
+    color: col.eye,
+    transparent: true,
+    opacity: 0,
+    depthTest: false,
+    depthWrite: false
+  });
+  const xrayRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false
+  });
+
+  const xTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.85, 10), xrayMat);
+  xTorso.position.y = 0.72;
+  xTorso.renderOrder = 998;
+
+  const xHead = new THREE.Mesh(new THREE.SphereGeometry(0.64, 14, 12), xrayMat);
+  xHead.scale.set(1.08, 0.96, 1.04);
+  xHead.position.y = 1.58;
+  xHead.renderOrder = 998;
+
+  const xRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.88, 24), xrayRingMat);
+  xRing.rotation.x = -Math.PI / 2;
+  xRing.position.y = 0.08;
+  xRing.renderOrder = 999;
+
+  const xMarker = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 4), xrayRingMat);
+  xMarker.rotation.x = Math.PI;
+  xMarker.position.y = 2.65;
+  xMarker.renderOrder = 999;
+
+  xrayGroup.add(xTorso, xHead, xRing, xMarker);
+  xrayGroup.visible = false;
+  body.add(xrayGroup);
+
+  let xrayAlpha = 0;
+  function setXray(target, dt, t = 0) {
+    xrayAlpha += (target - xrayAlpha) * Math.min(1, dt * 10);
+    if (xrayAlpha < 0.015) {
+      xrayGroup.visible = false;
+      return;
+    }
+    xrayGroup.visible = true;
+    xrayMat.opacity = xrayAlpha * 0.46;
+    xrayRingMat.opacity = xrayAlpha * 0.92;
+    xMarker.position.y = 2.62 + Math.sin(t * 7) * 0.14;
+    xMarker.rotation.y = t * 2.5;
+  }
+
+  return { root, body, leftLeg, rightLeg, leftArm, rightArm, weapon, slashArc, scarfPivot, head, halo, setXray };
 }
 
 /**

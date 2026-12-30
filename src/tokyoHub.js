@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { DRIVERS, TOKYO_HALF } from './data.js';
 import { createChibiRider } from './models.js';
-import { placeFBX } from './assetLoader.js';
+import { placeModel } from './assetLoader.js';
 
 function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -24,11 +24,9 @@ function makeSlateFlagstoneTexture() {
   cv.height = 512;
   const c = cv.getContext('2d');
 
-  // Deep grout mortar base
   c.fillStyle = '#242933';
   c.fillRect(0, 0, 512, 512);
 
-  // Staggered Japanese slate stone tiles (4x8 pattern with natural shade variation)
   const palette = ['#4b5563', '#525d6d', '#444e5c', '#5b6676', '#485260', '#545f70'];
   const rows = 8;
   const rowH = 512 / rows;
@@ -43,21 +41,18 @@ function makeSlateFlagstoneTexture() {
       c.fillStyle = shade;
       c.fillRect(x + 3, r * rowH + 3, w - 6, rowH - 6);
 
-      // Crisp subtle top-left highlight & bottom-right stone bevel
       c.fillStyle = 'rgba(255,255,255,0.08)';
       c.fillRect(x + 3, r * rowH + 3, w - 6, 4);
       c.fillRect(x + 3, r * rowH + 3, 4, rowH - 6);
       c.fillStyle = 'rgba(0,0,0,0.16)';
       c.fillRect(x + 3, (r + 1) * rowH - 7, w - 6, 4);
 
-      // Fine slate grain speckles
       c.fillStyle = 'rgba(255,255,255,0.035)';
       for (let s = 0; s < 8; s++) {
         const sx = x + 8 + ((r * 31 + colIdx * 17 + s * 29) % Math.max(12, w - 16));
         const sy = r * rowH + 8 + ((r * 19 + colIdx * 23 + s * 13) % Math.max(12, rowH - 16));
         c.fillRect(sx, sy, 6, 3);
       }
-
       x += w;
       colIdx++;
     }
@@ -66,12 +61,12 @@ function makeSlateFlagstoneTexture() {
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(9, 9);
+  tex.repeat.set(14, 14);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeAsphaltTexture() {
+function makeAsphaltTexture(rx = 2, ry = 16) {
   const cv = document.createElement('canvas');
   cv.width = 256;
   cv.height = 256;
@@ -86,12 +81,12 @@ function makeAsphaltTexture() {
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 12);
+  tex.repeat.set(rx, ry);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeFloatingLabel(text, accentHex) {
+function makeFloatingLabel(text, accentHex, scaleW = 4.4) {
   const cv = document.createElement('canvas');
   cv.width = 512;
   cv.height = 112;
@@ -109,13 +104,13 @@ function makeFloatingLabel(text, accentHex) {
   c.fillStyle = '#ffffff';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.font = '900 30px system-ui, -apple-system, "Noto Sans Thai", sans-serif';
-  c.fillText(text, cv.width / 2, cv.height / 2 + 2, cv.width - 64);
+  c.font = '900 28px system-ui, -apple-system, "Noto Sans Thai", sans-serif';
+  c.fillText(text, cv.width / 2, cv.height / 2 + 2, cv.width - 56);
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sprite.scale.set(4.5, 0.98, 1);
+  sprite.scale.set(scaleW, scaleW * 0.22, 1);
   sprite.renderOrder = 10;
   return sprite;
 }
@@ -185,17 +180,17 @@ function makeRiderMotorcycle() {
 
 function makeZonePedestal(x, z, colorHex, iconText, propType = 'orb') {
   const g = new THREE.Group();
-  g.position.set(x, 0.08, z);
+  g.position.set(x, 0.1, z);
 
   const base = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.75, 1.95, 0.16, 8),
+    new THREE.CylinderGeometry(1.65, 1.85, 0.16, 8),
     mat(0x1e293b, { roughness: 0.35, metalness: 0.5 })
   );
   base.position.y = 0.08;
   base.receiveShadow = true;
 
   const glowRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.62, 0.065, 8, 32),
+    new THREE.TorusGeometry(1.55, 0.065, 8, 32),
     mat(colorHex, { emissive: colorHex, emissiveIntensity: 1.3 })
   );
   glowRing.rotation.x = Math.PI / 2;
@@ -204,12 +199,12 @@ function makeZonePedestal(x, z, colorHex, iconText, propType = 'orb') {
   let prop;
   if (propType === 'warp') {
     const arch = new THREE.Mesh(
-      new THREE.TorusGeometry(1.5, 0.15, 10, 28, Math.PI),
+      new THREE.TorusGeometry(1.55, 0.15, 10, 28, Math.PI),
       mat(colorHex, { emissive: colorHex, emissiveIntensity: 1.15, metalness: 0.5 })
     );
     arch.position.y = 1.25;
     const vortex = new THREE.Mesh(
-      new THREE.CircleGeometry(1.36, 24),
+      new THREE.CircleGeometry(1.4, 24),
       mat(0x38bdf8, { emissive: colorHex, emissiveIntensity: 0.85, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
     );
     vortex.position.y = 1.25;
@@ -226,7 +221,7 @@ function makeZonePedestal(x, z, colorHex, iconText, propType = 'orb') {
     prop.add(band, core);
   } else {
     prop = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.44, 0),
+      new THREE.OctahedronGeometry(0.42, 0),
       mat(colorHex, { emissive: colorHex, emissiveIntensity: 1.35, roughness: 0.15 })
     );
     prop.position.y = 1.3;
@@ -236,34 +231,67 @@ function makeZonePedestal(x, z, colorHex, iconText, propType = 'orb') {
   label.position.set(0, 2.85, 0);
 
   g.add(base, glowRing, prop, label);
-  return { group: g, glowRing, prop, label };
+  return { group: g, glowRing, prop, label, baseLabelY: 2.85 };
+}
+
+// Compact glowing interactive beacon ring for street props (vending machines, arcades, phone booths, ramen, crates!)
+function makeMiniBeacon(x, z, colorHex, shortText = null) {
+  const g = new THREE.Group();
+  g.position.set(x, 0.14, z);
+  const glowRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.95, 0.045, 8, 24),
+    mat(colorHex, { emissive: colorHex, emissiveIntensity: 1.25 })
+  );
+  glowRing.rotation.x = Math.PI / 2;
+  g.add(glowRing);
+
+  let label = null;
+  if (shortText) {
+    label = makeFloatingLabel(shortText, colorHex, 3.35);
+    label.position.set(0, 2.75, 0);
+    g.add(label);
+  }
+  return { group: g, glowRing, prop: null, label, baseLabelY: 2.75 };
 }
 
 // ============================================================
-// MAIN TOKYO STREET & SLATE PLAZA (100% USER'S REAL 3D MODELS!)
+// GRAND MULTI-BLOCK TOKYO METROPOLIS (ALL 13 BUILDINGS + FULL PROPS!)
 // ============================================================
 export function buildTokyoMetropolis() {
   const group = new THREE.Group();
   const obstacles = [];
   const boxObstacles = [];
+  const occluders = [];
   const stations = [];
   const lampLights = [];
   const winMats = [];
   const animCallbacks = [];
 
-  // 1. NEW SLATE STONE FLAGSTONE PLAZA FLOOR & TOKYO BOULEVARD!
+  const registerOccluder = ({ anchor, mats, worldBox }) => {
+    if (mats && mats.length) {
+      occluders.push({ group: anchor, mats, worldBox, fade: 0 });
+    }
+  };
+
+  // ============================================================
+  // 1. SLATE STONE PLAZA, 4 CITY BLOCKS & SHIBUYA SCRAMBLE CROSSING
+  // ============================================================
   const slateTex = makeSlateFlagstoneTexture();
   const slateGround = new THREE.Mesh(
-    new THREE.BoxGeometry(TOKYO_HALF * 2 + 16, 0.6, TOKYO_HALF * 2 + 16),
-    new THREE.MeshStandardMaterial({ map: slateTex, roughness: 0.72, metalness: 0.08 })
+    new THREE.BoxGeometry(TOKYO_HALF * 2 + 24, 0.6, TOKYO_HALF * 2 + 28),
+    new THREE.MeshStandardMaterial({ map: slateTex, roughness: 0.74, metalness: 0.08 })
   );
-  slateGround.position.y = -0.3;
+  slateGround.position.set(0, -0.3, 2);
   slateGround.receiveShadow = true;
   group.add(slateGround);
 
-  // Raised Slate Stone Sidewalk Platforms (East & West promenades with crisp curb edges)
+  // 4 Raised Slate Flagstone City Block Sidewalks around the Shibuya Intersection!
   const curbMat = mat(0x94a3b8, { roughness: 0.65, metalness: 0.1 });
-  const makeSidewalk = (cx, cz, w, d) => {
+  const makeBlockSidewalk = (x1, x2, z1, z2) => {
+    const w = x2 - x1;
+    const d = z2 - z1;
+    const cx = (x1 + x2) / 2;
+    const cz = (z1 + z2) / 2;
     const tex = slateTex.clone();
     tex.needsUpdate = true;
     tex.repeat.set(Math.max(2, Math.round(w / 4)), Math.max(2, Math.round(d / 4)));
@@ -273,73 +301,136 @@ export function buildTokyoMetropolis() {
     );
     slab.position.set(cx, 0.06, cz);
     slab.receiveShadow = true;
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, d), curbMat);
-    curb.position.set(cx > 0 ? cx - w / 2 : cx + w / 2, 0.07, cz);
-    curb.receiveShadow = true;
-    group.add(slab, curb);
-  };
-  makeSidewalk(-16.5, 2.0, 24.0, 56.0);
-  makeSidewalk(16.5, 2.0, 24.0, 56.0);
+    group.add(slab);
 
-  // Central Tokyo Boulevard Asphalt Road (x = -4.5 .. 4.5)
-  const asphaltTex = makeAsphaltTexture();
+    // Crisp Stone Curbs facing the main N-S and E-W avenues
+    const nsCurbX = cx < 0 ? x2 - 0.14 : x1 + 0.14;
+    const nsCurb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, d), curbMat);
+    nsCurb.position.set(nsCurbX, 0.07, cz);
+    nsCurb.receiveShadow = true;
+    const ewCurbZ = cz < 9 ? z2 - 0.14 : z1 + 0.14;
+    const ewCurb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.28), curbMat);
+    ewCurb.position.set(cx, 0.07, ewCurbZ);
+    ewCurb.receiveShadow = true;
+    group.add(nsCurb, ewCurb);
+  };
+
+  makeBlockSidewalk(-46, -4.5, -38, 5.5);   // NW District (Workshop, Diner, Condo, Flats)
+  makeBlockSidewalk(4.5, 46, -38, 5.5);     // NE District (Summon Plaza, Bookshop, Flats, Tiled)
+  makeBlockSidewalk(-46, -4.5, 12.5, 50);   // SW District (Ramen, Café, Arcade, Hotel)
+  makeBlockSidewalk(4.5, 46, 12.5, 50);     // SE District (Conbini, Driver Hall, Office, Pencil)
+
+  // North Forecourt Slate Plaza directly in front of 13_Glass Skyscraper HQ
+  const northPlaza = new THREE.Mesh(
+    new THREE.BoxGeometry(10.4, 0.12, 16.5),
+    new THREE.MeshStandardMaterial({ map: slateTex, roughness: 0.65, metalness: 0.1 })
+  );
+  northPlaza.position.set(0, 0.06, -26.2);
+  northPlaza.receiveShadow = true;
+  group.add(northPlaza);
+
+  // Asphalt Avenue: North-South Grand Boulevard + East-West Shibuya Cross Street
+  const asphaltNS = makeAsphaltTexture(2, 16);
   const roadNS = new THREE.Mesh(
-    new THREE.PlaneGeometry(8.8, TOKYO_HALF * 2 + 12),
-    new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.9 })
+    new THREE.PlaneGeometry(9.0, 68),
+    new THREE.MeshStandardMaterial({ map: asphaltNS, roughness: 0.9 })
   );
   roadNS.rotation.x = -Math.PI / 2;
-  roadNS.position.y = 0.015;
+  roadNS.position.set(0, 0.015, 16);
   roadNS.receiveShadow = true;
   group.add(roadNS);
 
-  // Crisp White Road Edge Lines, Center Dashes, Zebra Crosswalks & Yellow Tactile Guides
+  const asphaltEW = makeAsphaltTexture(18, 2);
+  const roadEW = new THREE.Mesh(
+    new THREE.PlaneGeometry(92, 7.0),
+    new THREE.MeshStandardMaterial({ map: asphaltEW, roughness: 0.9 })
+  );
+  roadEW.rotation.x = -Math.PI / 2;
+  roadEW.position.set(0, 0.017, 9.0);
+  roadEW.receiveShadow = true;
+  group.add(roadEW);
+
+  // Crisp White Road Markings, Lane Dashes & Shibuya 4-Way Scramble Crosswalk!
   const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
   const yellowMat = mat(0xfacc15, { roughness: 0.7 });
-  [-4.1, 4.1].forEach(ex => {
-    const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, TOKYO_HALF * 2 + 8), whiteMat);
-    edge.rotation.x = -Math.PI / 2;
-    edge.position.set(ex, 0.024, 0);
-    group.add(edge);
-  });
-  for (let z = -20; z <= 24; z += 3.2) {
-    if (Math.abs(z - 1.5) < 3.0 || Math.abs(z - 12.5) < 2.6 || Math.abs(z + 11.5) < 2.6) continue;
+
+  // N-S center dashes (skip intersection & crosswalks)
+  for (let z = -14; z <= 38; z += 3.2) {
+    if ((z > 2.2 && z < 15.8) || Math.abs(z + 15.5) < 2.2 || Math.abs(z + 4.5) < 2.2 || Math.abs(z - 26.5) < 2.2) continue;
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 1.5), whiteMat);
     dash.rotation.x = -Math.PI / 2;
     dash.position.set(0, 0.025, z);
     group.add(dash);
   }
+  // E-W center dashes
+  for (let x = -38; x <= 38; x += 3.2) {
+    if (Math.abs(x) < 7.6) continue;
+    const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.18), whiteMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(x, 0.025, 9.0);
+    group.add(dash);
+  }
 
-  const addCrosswalk = cz => {
+  const addCrosswalkNS = cz => {
     for (let i = -3; i <= 3; i++) {
-      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 2.3), whiteMat);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 2.2), whiteMat);
       stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(i * 1.12, 0.026, cz);
+      stripe.position.set(i * 1.12, 0.027, cz);
       group.add(stripe);
     }
-    [-4.65, 4.65].forEach(tx => {
-      const tact = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.03, 2.8), yellowMat);
+    [-4.7, 4.7].forEach(tx => {
+      const tact = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.03, 2.6), yellowMat);
       tact.position.set(tx, 0.13, cz);
       group.add(tact);
     });
   };
-  addCrosswalk(-11.2);
-  addCrosswalk(1.5);
-  addCrosswalk(12.5);
+  const addCrosswalkEW = cx => {
+    for (let i = -2; i <= 2; i++) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.56), whiteMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(cx, 0.027, 9.0 + i * 1.12);
+      group.add(stripe);
+    }
+    [5.25, 12.75].forEach(tz => {
+      const tact = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.03, 0.35), yellowMat);
+      tact.position.set(cx, 0.13, tz);
+      group.add(tact);
+    });
+  };
 
-  // North Slate Forecourt Plaza right in front of the towering Glass Skyscraper!
-  const northPlaza = new THREE.Mesh(
-    new THREE.BoxGeometry(11.5, 0.12, 8.5),
-    new THREE.MeshStandardMaterial({ map: slateTex, roughness: 0.65, metalness: 0.1 })
-  );
-  northPlaza.position.set(0, 0.06, -16.8);
-  northPlaza.receiveShadow = true;
-  group.add(northPlaza);
+  // Shibuya 4-Way Scramble Crossing + Avenue Crosswalks!
+  addCrosswalkNS(-15.5);
+  addCrosswalkNS(-4.5);
+  addCrosswalkNS(4.1);
+  addCrosswalkNS(13.9);
+  addCrosswalkNS(26.5);
+  addCrosswalkEW(-5.8);
+  addCrosswalkEW(5.8);
+
+  // Iconic Diagonal Shibuya Scramble Stripes inside the central crossing!
+  for (let i = -2; i <= 2; i++) {
+    const d1 = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 7.6), whiteMat);
+    d1.rotation.x = -Math.PI / 2;
+    d1.rotation.z = Math.PI / 4;
+    d1.position.set(i * 0.72, 0.026, 9.0 - i * 0.58);
+    group.add(d1);
+  }
 
   // ============================================================
-  // 2. USER'S REAL 3D TOKYO BUILDINGS (ALL OLD BLOCKY BUILDINGS REMOVED!)
+  // 2. ALL 13 REAL TOKYO BUILDINGS IN MULTI-BLOCK METROPOLIS (24 TOTAL!)
+  //    Every building registers as `occludable: true` so walking behind
+  //    or right next to ANY building turns it smoothly translucent!
   // ============================================================
   const addRealBuilding = (file, { x, z, rotY = 0, targetHeight, colW, colD }) => {
-    placeFBX(group, file, { x, y: 0.12, z, rotY, targetHeight });
+    placeModel(group, file, {
+      x,
+      y: 0.12,
+      z,
+      rotY,
+      targetHeight,
+      occludable: true,
+      onPlaced: registerOccluder
+    });
     if (colW && colD) {
       boxObstacles.push({
         minX: x - colW / 2,
@@ -350,47 +441,63 @@ export function buildTokyoMetropolis() {
     }
   };
 
-  // --- NORTH END HERO SKYLINE (matching 5_street.png!) ---
-  addRealBuilding('13_Glass_Whole.fbx',  { x: 0,     z: -24.0, rotY: 0, targetHeight: 23.0, colW: 9.2, colD: 7.4 });
-  addRealBuilding('12_Hotel_Whole.fbx',  { x: -14.8, z: -23.0, rotY: 0, targetHeight: 17.5, colW: 10.0, colD: 7.5 });
-  addRealBuilding('09_Pencil_Whole.fbx', { x: 14.2,  z: -22.2, rotY: 0, targetHeight: 15.0, colW: 8.4, colD: 7.2 });
+  // --- NORTH GRAND SKYLINE (facing South, flanking 13_Glass Tower HQ!) ---
+  addRealBuilding('13_Glass_Whole.glb',  { x: 0,     z: -29.8, rotY: 0, targetHeight: 25.0, colW: 9.2, colD: 7.4 });
+  addRealBuilding('12_Hotel_Whole.glb',  { x: -14.8, z: -28.6, rotY: 0, targetHeight: 19.2, colW: 10.0, colD: 7.5 });
+  addRealBuilding('10_Office_Whole.glb', { x: 14.8,  z: -28.6, rotY: 0, targetHeight: 17.8, colW: 9.0, colD: 7.4 });
+  addRealBuilding('11_Condo_Whole.glb',  { x: -29.2, z: -28.0, rotY: 0, targetHeight: 16.8, colW: 8.8, colD: 7.4 });
+  addRealBuilding('09_Pencil_Whole.glb', { x: 29.2,  z: -28.0, rotY: 0, targetHeight: 16.2, colW: 8.2, colD: 7.2 });
 
-  // --- EAST SIDE OF BOULEVARD (facing West onto the Slate Promenade) ---
-  addRealBuilding('07_Corner_Whole.fbx',   { x: 17.5, z: -7.5, rotY: -Math.PI / 2, targetHeight: 10.8, colW: 8.2, colD: 8.2 });
-  addRealBuilding('06_Bookshop_Whole.fbx', { x: 17.8, z: 3.8,  rotY: -Math.PI / 2, targetHeight: 10.4, colW: 8.4, colD: 8.2 });
-  addRealBuilding('01_Conbini_Whole.fbx',  { x: 17.2, z: 14.8, rotY: -Math.PI / 2, targetHeight: 5.2,  colW: 8.2, colD: 8.2 });
+  // --- NORTH-EAST BLOCK (Summon Plaza, Bookshop + Back Alley Skyline) ---
+  addRealBuilding('07_Corner_Whole.glb',   { x: 17.4, z: -14.0, rotY: -Math.PI / 2, targetHeight: 11.2, colW: 8.0, colD: 8.0 });
+  addRealBuilding('06_Bookshop_Whole.glb', { x: 17.6, z: -1.8,  rotY: -Math.PI / 2, targetHeight: 10.6, colW: 8.2, colD: 8.0 });
+  addRealBuilding('08_Flats_Whole.glb',    { x: 34.0, z: -14.0, rotY: -Math.PI / 2, targetHeight: 13.8, colW: 8.6, colD: 8.2 });
+  addRealBuilding('05_Tiled_Whole.glb',    { x: 34.0, z: -1.8,  rotY: -Math.PI / 2, targetHeight: 11.8, colW: 8.2, colD: 8.2 });
 
-  // --- WEST SIDE OF BOULEVARD (facing East onto the Slate Promenade) ---
-  addRealBuilding('03_Shophouse_Whole.fbx', { x: -17.2, z: -7.5, rotY: Math.PI / 2, targetHeight: 7.6, colW: 7.8, colD: 7.8 });
-  addRealBuilding('04_Diner_Whole.fbx',     { x: -17.6, z: 3.8,  rotY: Math.PI / 2, targetHeight: 8.8, colW: 8.2, colD: 8.2 });
-  addRealBuilding('02_Ramen_Whole.fbx',     { x: -16.8, z: 14.5, rotY: Math.PI / 2, targetHeight: 6.4, colW: 7.8, colD: 7.8 });
+  // --- NORTH-WEST BLOCK (Rider Workshop, Retro Diner + Back Alley Skyline) ---
+  addRealBuilding('03_Shophouse_Whole.glb', { x: -17.2, z: -14.0, rotY: Math.PI / 2, targetHeight: 7.8,  colW: 7.8, colD: 7.8 });
+  addRealBuilding('04_Diner_Whole.glb',     { x: -17.6, z: -1.8,  rotY: Math.PI / 2, targetHeight: 9.2,  colW: 8.2, colD: 8.2 });
+  addRealBuilding('11_Condo_Whole.glb',     { x: -34.0, z: -14.0, rotY: Math.PI / 2, targetHeight: 15.5, colW: 8.8, colD: 8.0 });
+  addRealBuilding('08_Flats_Whole.glb',     { x: -34.0, z: -1.8,  rotY: Math.PI / 2, targetHeight: 13.2, colW: 8.6, colD: 8.0 });
+
+  // --- SOUTH-EAST BLOCK (24h Conbini, Driver Hall + Outer Towers) ---
+  addRealBuilding('01_Conbini_Whole.glb', { x: 17.2, z: 20.0, rotY: -Math.PI / 2, targetHeight: 5.6,  colW: 8.0, colD: 8.0 });
+  addRealBuilding('05_Tiled_Whole.glb',   { x: 17.5, z: 31.4, rotY: -Math.PI / 2, targetHeight: 11.8, colW: 8.2, colD: 8.2 });
+  addRealBuilding('10_Office_Whole.glb',  { x: 34.0, z: 20.0, rotY: -Math.PI / 2, targetHeight: 16.5, colW: 9.0, colD: 8.0 });
+  addRealBuilding('09_Pencil_Whole.glb',  { x: 34.0, z: 31.6, rotY: -Math.PI / 2, targetHeight: 15.0, colW: 8.2, colD: 7.4 });
+
+  // --- SOUTH-WEST BLOCK (Ramen Shop, South Arcade Corner + Outer Skyline) ---
+  addRealBuilding('02_Ramen_Whole.glb',    { x: -17.0, z: 20.0, rotY: Math.PI / 2, targetHeight: 6.6,  colW: 7.8, colD: 7.8 });
+  addRealBuilding('07_Corner_Whole.glb',   { x: -17.5, z: 31.4, rotY: Math.PI / 2, targetHeight: 11.0, colW: 8.2, colD: 8.2 });
+  addRealBuilding('12_Hotel_Whole.glb',    { x: -34.0, z: 20.2, rotY: Math.PI / 2, targetHeight: 18.0, colW: 9.6, colD: 8.0 });
+  addRealBuilding('06_Bookshop_Whole.glb', { x: -34.0, z: 31.8, rotY: Math.PI / 2, targetHeight: 10.6, colW: 8.2, colD: 8.0 });
+
+  // --- SOUTH HORIZON BACKDROP (completing the 360° Tokyo cityscape!) ---
+  addRealBuilding('10_Office_Whole.glb', { x: -15.5, z: 44.0, rotY: Math.PI, targetHeight: 16.5 });
+  addRealBuilding('11_Condo_Whole.glb',  { x: 0,     z: 44.5, rotY: Math.PI, targetHeight: 15.8 });
+  addRealBuilding('12_Hotel_Whole.glb',  { x: 15.5,  z: 44.0, rotY: Math.PI, targetHeight: 18.0 });
 
   // ============================================================
-  // 3. INTERACTIVE ZONES USING USER'S REAL 3D PROPS (WITH COLLIDERS HIDDEN!)
+  // 3. INTERACTIVE ZONES & USABLE PROPS ACROSS THE ENTIRE CITY!
   // ============================================================
 
-  // --- ZONE A: 🎰 SUMMON GACHA ARCADE PLAZA (East-North in front of 07_Corner!) ---
-  const summonPad = makeZonePedestal(9.2, -7.2, 0x38bdf8, '🎰 Summon กาชาอีเว้น', 'orb');
+  // --- ZONE A: 🎰 SUMMON GACHA ARCADE PLAZA (NE in front of 07_Corner) ---
+  const summonPad = makeZonePedestal(9.2, -14.0, 0x38bdf8, '🎰 Summon กาชาอีเว้น', 'orb');
   group.add(summonPad.group);
-  // Real 3D Capsule Machines, Card Battle Arcade, Capsule Cart & Movie Poster Board!
-  placeFBX(group, 'Capsule_Machines.fbx',          { x: 12.2, y: 0.12, z: -9.8, rotY: 0, targetHeight: 2.1 });
-  placeFBX(group, 'Low_Double_Sided_Machines.fbx', { x: 12.2, y: 0.12, z: -4.4, rotY: -Math.PI / 2, targetHeight: 1.65 });
-  placeFBX(group, 'Card_Battle_Arcade.fbx',        { x: 12.5, y: 0.12, z: -7.2, rotY: -Math.PI / 2, targetHeight: 2.25 });
-  placeFBX(group, 'Movie_Poster_Board.fbx',        { x: 6.8,  y: 0.12, z: -11.0, rotY: Math.PI * 0.18, targetHeight: 2.35 });
-  placeFBX(group, 'Capsule_Cart.fbx',              { x: 7.2,  y: 0.12, z: -3.2, rotY: -Math.PI * 0.35, targetHeight: 1.9 });
+  placeModel(group, 'Capsule_Machines.glb',          { x: 12.2, y: 0.12, z: -16.8, rotY: 0, targetHeight: 2.15 });
+  placeModel(group, 'Low_Double_Sided_Machines.glb', { x: 12.2, y: 0.12, z: -11.2, rotY: -Math.PI / 2, targetHeight: 1.65 });
+  placeModel(group, 'Capsule_Cart.glb',              { x: 7.0,  y: 0.12, z: -10.0, rotY: -Math.PI * 0.35, targetHeight: 1.9 });
   obstacles.push(
-    { x: 12.2, z: -9.8, r: 1.1 },
-    { x: 12.5, z: -7.2, r: 1.0 },
-    { x: 12.2, z: -4.4, r: 1.0 },
-    { x: 6.8,  z: -11.0, r: 0.9 },
-    { x: 7.2,  z: -3.2, r: 0.95 }
+    { x: 12.2, z: -16.8, r: 1.05 },
+    { x: 12.2, z: -11.2, r: 0.95 },
+    { x: 7.0,  z: -10.0, r: 0.9 }
   );
 
-  // 3 Mini Holographic Limited SSR Rider Display Pedestals flanking the Summon Altar!
+  // 3 Mini Holographic Limited SSR Rider Display Pedestals!
   ['overlord', 'eclipse', 'cyber'].forEach((id, idx) => {
     const drv = DRIVERS.find(d => d.id === id) || DRIVERS[0];
     const px = 7.4 + idx * 1.8;
-    const pz = -1.4;
+    const pz = -17.8;
     const mini = createChibiRider(drv);
     mini.root.scale.setScalar(0.55);
     mini.root.position.set(px, 0.36, pz);
@@ -408,28 +515,68 @@ export function buildTokyoMetropolis() {
     group.add(disc, ring, mini.root);
     animCallbacks.push(t => { mini.root.rotation.y = Math.sin(t * 1.3 + idx) * 0.45; });
   });
-
   stations.push({
     id: 'gacha',
     label: 'เปิดแท่นอัญเชิญ Summon กาชาอีเว้น!',
     icon: '🎰',
     x: 9.2,
-    z: -7.2,
+    z: -14.0,
     r: 2.8,
     tab: 'gacha',
     mesh: summonPad
   });
 
-  // --- ZONE B: 🛠️ RIDER CRAFT WORKSHOP (West-North in front of 03_Shophouse!) ---
-  const craftPad = makeZonePedestal(-9.2, -7.2, 0xf59e0b, '🛠️ โรงช่างคราฟต์เข็มขัด', 'belt');
+  // Interactive Card Battle Arcade right beside Summon Plaza!
+  placeModel(group, 'Card_Battle_Arcade.glb', { x: 12.6, y: 0.12, z: -7.5, rotY: -Math.PI / 2, targetHeight: 2.3 });
+  obstacles.push({ x: 12.6, z: -7.5, r: 0.95 });
+  const arcadeNeBeacon = makeMiniBeacon(11.1, -7.5, 0x38bdf8, '🕹️ เล่นตู้เกมการ์ด');
+  group.add(arcadeNeBeacon.group);
+  stations.push({
+    id: 'arcade_ne',
+    label: 'เล่นตู้เกม Card Battle Arcade (ฟรี! รับทอง + SP)',
+    icon: '🕹️',
+    x: 11.1,
+    z: -7.5,
+    r: 2.5,
+    action: 'arcade',
+    mesh: arcadeNeBeacon
+  });
+
+  // Interactive Movie Poster Board (Event Info + Scout Bonus!)
+  placeModel(group, 'Movie_Poster_Board.glb', { x: 6.8, y: 0.12, z: -20.6, rotY: Math.PI * 0.14, targetHeight: 2.4 });
+  obstacles.push({ x: 6.8, z: -20.6, r: 0.85 });
+  const posterBeacon = makeMiniBeacon(6.8, -19.2, 0xfbbf24, '🎬 ข่าวอีเว้น');
+  group.add(posterBeacon.group);
+  stations.push({
+    id: 'poster_ne',
+    label: 'อ่านบอร์ดข่าวอีเว้นไรเดอร์ (+โบนัสสำรวจ!)',
+    icon: '🎬',
+    x: 6.8,
+    z: -19.2,
+    r: 2.0,
+    action: 'poster',
+    mesh: posterBeacon
+  });
+
+  // Interactive Bookshop Counter (06_Bookshop -> Stats & Drivers!)
+  const bookBeacon = makeMiniBeacon(11.4, -1.8, 0xf43f5e, '📚 ร้านหนังสือสเตตัส');
+  group.add(bookBeacon.group);
+  stations.push({
+    id: 'bookshop',
+    label: 'เข้าร้านหนังสือไรเดอร์ — อัปสเตตัส & คู่มือ',
+    icon: '📚',
+    x: 11.4,
+    z: -1.8,
+    r: 2.4,
+    tab: 'stats',
+    mesh: bookBeacon
+  });
+
+  // --- ZONE B: 🛠️ RIDER CRAFT WORKSHOP + MOTORCYCLE (NW in front of 03_Shophouse) ---
+  const craftPad = makeZonePedestal(-9.2, -14.0, 0xf59e0b, '🛠️ โรงช่างคราฟต์เข็มขัด', 'belt');
   group.add(craftPad.group);
-  const bike = makeRiderMotorcycle();
-  bike.position.set(-11.2, 0.12, -3.2);
-  bike.rotation.y = Math.PI * 0.35;
-  group.add(bike);
-  obstacles.push({ x: -11.2, z: -3.2, r: 1.35 });
   const chiefNpc = makeChibiNPC({ shirt: 0xd97706, hair: 0xe2e8f0, hat: 0xf59e0b });
-  chiefNpc.position.set(-12.2, 0.12, -7.2);
+  chiefNpc.position.set(-12.2, 0.12, -14.0);
   chiefNpc.rotation.y = Math.PI / 2;
   group.add(chiefNpc);
   stations.push({
@@ -437,143 +584,339 @@ export function buildTokyoMetropolis() {
     label: 'เปิดโต๊ะคราฟต์ไอเทม & สร้างเข็มขัด',
     icon: '🛠️',
     x: -9.2,
-    z: -7.2,
+    z: -14.0,
     r: 2.8,
     tab: 'craft',
     mesh: craftPad
   });
 
-  // --- ZONE C: 🌀 TOKYO GATE WARP TERMINAL (North Plaza in front of 13_Glass!) ---
-  const warpPad = makeZonePedestal(0, -15.5, 0xa855f7, '🌀 เลือกด่าน & วาร์ปออกรบ', 'warp');
+  // Interactive Rider Motorcycle (Turbo Speed Boost!)
+  const bike = makeRiderMotorcycle();
+  bike.position.set(-11.4, 0.12, -8.8);
+  bike.rotation.y = Math.PI * 0.35;
+  group.add(bike);
+  obstacles.push({ x: -11.4, z: -8.8, r: 1.25 });
+  const bikeBeacon = makeMiniBeacon(-9.8, -8.8, 0xef4444, '🏍️ บูสต์ความเร็ว');
+  group.add(bikeBeacon.group);
+  stations.push({
+    id: 'bike',
+    label: 'เบิ้ลเครื่องมอเตอร์ไซค์ไรเดอร์ (บัฟวิ่งเร็ว +35%!)',
+    icon: '🏍️',
+    x: -9.8,
+    z: -8.8,
+    r: 2.2,
+    action: 'bike',
+    mesh: bikeBeacon
+  });
+
+  // Interactive Retro Diner (04_Diner -> Eat Rider Meal for +20% ATK Buff!)
+  const dinerNpc = makeChibiNPC({ shirt: 0xef4444, hair: 0x1e293b, hat: 0xffffff });
+  dinerNpc.position.set(-12.4, 0.12, -1.8);
+  dinerNpc.rotation.y = Math.PI / 2;
+  group.add(dinerNpc);
+  const dinerBeacon = makeMiniBeacon(-10.8, -1.8, 0xf97316, '🍔 ไดเนอร์บัฟ ATK');
+  group.add(dinerBeacon.group);
+  stations.push({
+    id: 'diner',
+    label: 'กินชุดเบอร์เกอร์ไรเดอร์ (25G → HP/SP เต็ม + ATK +20%!)',
+    icon: '🍔',
+    x: -10.8,
+    z: -1.8,
+    r: 2.4,
+    action: 'ramen_buff',
+    mesh: dinerBeacon
+  });
+
+  // --- ZONE C: 🌀 TOKYO GATE WARP TERMINAL (Grand North Forecourt of 13_Glass!) ---
+  const warpPad = makeZonePedestal(0, -21.2, 0xa855f7, '🌀 เลือกด่าน & วาร์ปออกรบ', 'warp');
   group.add(warpPad.group);
   stations.push({
     id: 'warp',
     label: 'เปิดแผนที่เลือกด่าน & วาร์ปออกรบ!',
     icon: '🌀',
     x: 0,
-    z: -15.5,
+    z: -21.2,
     r: 3.1,
     action: 'stageModal',
     mesh: warpPad
   });
 
-  // --- ZONE D: ☕ RIDER CAFÉ, HEAL & MISSIONS (West-South in front of 02_Ramen!) ---
-  const healPad = makeZonePedestal(-8.8, 14.5, 0x10b981, '☕ คาเฟ่ • ฮีล & ภารกิจ', 'orb');
+  // --- ZONE D: 🍜 RAMEN & RIDER CAFÉ (SW in front of 02_Ramen) ---
+  const healPad = makeZonePedestal(-9.2, 20.0, 0x10b981, '🍜 คาเฟ่ & ราเมน • ฮีลฟรี', 'orb');
   group.add(healPad.group);
-  placeFBX(group, 'Rider_Cafe_Set.fbx',     { x: -11.6, y: 0.12, z: 11.2, rotY: Math.PI / 2, targetHeight: 1.35 });
-  placeFBX(group, 'Coffee_Cup_Machine.fbx', { x: -12.4, y: 0.12, z: 16.5, rotY: Math.PI / 2, targetHeight: 2.15 });
-  placeFBX(group, 'Pot_Flower.fbx',         { x: -6.4,  y: 0.12, z: 17.0, targetHeight: 1.05 });
-  obstacles.push({ x: -11.6, z: 11.2, r: 1.3 }, { x: -12.4, z: 16.5, r: 0.9 });
+  placeModel(group, 'Rider_Cafe_Set.glb', { x: -11.6, y: 0.12, z: 16.4, rotY: Math.PI / 2, targetHeight: 1.35 });
+  obstacles.push({ x: -11.6, z: 16.4, r: 1.25 });
   const baristaNpc = makeChibiNPC({ shirt: 0x059669, hair: 0x451a03, hat: 0x10b981 });
-  baristaNpc.position.set(-11.8, 0.12, 14.5);
+  baristaNpc.position.set(-12.0, 0.12, 20.0);
   baristaNpc.rotation.y = Math.PI / 2;
   group.add(baristaNpc);
-
   stations.push({
     id: 'heal',
-    label: 'พักฟื้น HP/SP เต็ม & ดูภารกิจสายฟรี',
+    label: 'พักฟื้น HP/SP เต็มฟรี & ดูภารกิจสายฟรี',
     icon: '💚',
-    x: -8.8,
-    z: 14.5,
+    x: -9.2,
+    z: 20.0,
     r: 2.8,
     action: 'heal',
     tab: 'missions',
     mesh: healPad
   });
 
-  // --- ZONE E: 🏆 HENSHIN DRIVERS & STATS (East-South in front of 01_Conbini!) ---
-  const hallPad = makeZonePedestal(8.8, 14.5, 0xe11d48, '🏆 เข็มขัดแปลงร่าง & สเตตัส', 'belt');
+  // Interactive Hot Coffee & Milk Vending Row beside Ramen Shop!
+  placeModel(group, 'Coffee_Cup_Machine.glb',      { x: -12.6, y: 0.12, z: 24.4, rotY: Math.PI / 2, targetHeight: 2.15 });
+  placeModel(group, 'Milk_Glass_Front_Machine.glb', { x: -12.6, y: 0.12, z: 26.2, rotY: Math.PI / 2, targetHeight: 2.1 });
+  obstacles.push({ x: -12.6, z: 24.4, r: 0.85 }, { x: -12.6, z: 26.2, r: 0.85 });
+  const coffeeBeacon = makeMiniBeacon(-10.8, 25.3, 0x14b8a6, '☕ ตู้กาแฟ/นม DEF+');
+  group.add(coffeeBeacon.group);
+  stations.push({
+    id: 'vending_coffee',
+    label: 'กดกาแฟร้อน/นมไรเดอร์ (15G → +HP/SP & บัฟ DEF +25%!)',
+    icon: '☕',
+    x: -10.8,
+    z: 25.3,
+    r: 2.2,
+    action: 'vending_coffee',
+    mesh: coffeeBeacon
+  });
+
+  // South-West Arcade & Retro Vending Corner (in front of SW 07_Corner!)
+  placeModel(group, 'Card_Battle_Arcade.glb',   { x: -12.5, y: 0.12, z: 30.8, rotY: Math.PI / 2, targetHeight: 2.3 });
+  placeModel(group, 'Retro_Bottle_Machine.glb', { x: -12.5, y: 0.12, z: 33.2, rotY: Math.PI / 2, targetHeight: 2.1 });
+  placeModel(group, 'Movie_Poster_Board.glb',   { x: -7.2,  y: 0.12, z: 34.4, rotY: Math.PI * 0.85, targetHeight: 2.35 });
+  obstacles.push({ x: -12.5, z: 30.8, r: 0.95 }, { x: -12.5, z: 33.2, r: 0.85 }, { x: -7.2, z: 34.4, r: 0.85 });
+  const arcadeSwBeacon = makeMiniBeacon(-10.4, 31.6, 0x8b5cf6, '🕹️ อาร์เคดใต้');
+  group.add(arcadeSwBeacon.group);
+  stations.push({
+    id: 'arcade_sw',
+    label: 'เล่นตู้อาร์เคดย่านใต้ (ฟรี! รับทอง + SP)',
+    icon: '🕹️',
+    x: -10.4,
+    z: 31.6,
+    r: 2.4,
+    action: 'arcade',
+    mesh: arcadeSwBeacon
+  });
+
+  // --- ZONE E: 🏪 24H CONBINI + DRINK MACHINES + PHONE BOOTH + DRIVER HALL (SE!) ---
+  const conbiniBeacon = makeZonePedestal(9.6, 20.0, 0x22c55e, '🏪 คอนบินิ • ซื้อยา 20G', 'orb');
+  group.add(conbiniBeacon.group);
+  const clerkNpc = makeChibiNPC({ shirt: 0x0284c7, hair: 0x0f172a, hat: 0x22c55e });
+  clerkNpc.position.set(12.2, 0.12, 20.0);
+  clerkNpc.rotation.y = -Math.PI / 2;
+  group.add(clerkNpc);
+  stations.push({
+    id: 'conbini',
+    label: 'ซื้อยาฟื้นพลังที่คอนบินิ 24 ชม. (20G → 💊+1)',
+    icon: '🏪',
+    x: 9.6,
+    z: 20.0,
+    r: 2.6,
+    action: 'conbini',
+    mesh: conbiniBeacon
+  });
+
+  // Interactive Cold Drink Vending Row beside Conbini!
+  placeModel(group, 'Street_Drink_Machine.glb', { x: 12.6, y: 0.12, z: 15.6, rotY: -Math.PI / 2, targetHeight: 2.25 });
+  placeModel(group, 'Modern_Black_Machine.glb', { x: 12.6, y: 0.12, z: 17.2, rotY: -Math.PI / 2, targetHeight: 2.15 });
+  placeModel(group, 'Slim_Drink_Machine.glb',   { x: 12.6, y: 0.12, z: 14.3, rotY: -Math.PI / 2, targetHeight: 2.0 });
+  obstacles.push({ x: 12.6, z: 15.6, r: 0.85 }, { x: 12.6, z: 17.2, r: 0.85 }, { x: 12.6, z: 14.3, r: 0.75 });
+  const drinkBeacon = makeMiniBeacon(10.8, 16.0, 0x38bdf8, '🥤 ตู้กดน้ำ SPD+');
+  group.add(drinkBeacon.group);
+  stations.push({
+    id: 'vending_drink',
+    label: 'กดเครื่องดื่มชูกำลังไรเดอร์ (15G → +HP/SP & บัฟวิ่งเร็ว +28%!)',
+    icon: '🥤',
+    x: 10.8,
+    z: 16.0,
+    r: 2.2,
+    action: 'vending_speed',
+    mesh: drinkBeacon
+  });
+
+  // Interactive Tokyo Phone Booth (Rider Hotline!)
+  placeModel(group, 'Phone_Booth.glb', { x: 12.4, y: 0.12, z: 25.0, rotY: -Math.PI / 2, targetHeight: 2.65 });
+  obstacles.push({ x: 12.4, z: 25.0, r: 0.85 });
+  const phoneBeacon = makeMiniBeacon(10.6, 25.0, 0xec4899, '📞 สายด่วนไรเดอร์');
+  group.add(phoneBeacon.group);
+  stations.push({
+    id: 'phone_se',
+    label: 'โทรสายด่วนฐานทัพไรเดอร์ (รับโบนัสรายวัน / วาร์ปด่วน!)',
+    icon: '📞',
+    x: 10.6,
+    z: 25.0,
+    r: 2.2,
+    action: 'phone',
+    mesh: phoneBeacon
+  });
+
+  // Driver Collection & Status Hall (in front of SE 05_Tiled!)
+  const hallPad = makeZonePedestal(9.6, 31.4, 0xe11d48, '🏆 เข็มขัดแปลงร่าง & สเตตัส', 'belt');
   group.add(hallPad.group);
-  placeFBX(group, 'Street_Drink_Machine.fbx', { x: 12.0, y: 0.12, z: 11.4, rotY: -Math.PI / 2, targetHeight: 2.25 });
-  placeFBX(group, 'Phone_Booth.fbx',          { x: 12.0, y: 0.12, z: 17.4, rotY: -Math.PI / 2, targetHeight: 2.65 });
-  obstacles.push({ x: 12.0, z: 11.4, r: 0.9 }, { x: 12.0, z: 17.4, r: 0.9 });
   stations.push({
     id: 'drivers',
     label: 'เปิดคอลเลกชันเข็มขัด & อัปสเตตัส!',
     icon: '🎛️',
-    x: 8.8,
-    z: 14.5,
+    x: 9.6,
+    z: 31.4,
     r: 2.8,
     tab: 'drivers',
     mesh: hallPad
   });
 
+  // --- ZONE F: 📦 WALKABLE EAST & WEST BACK ALLEYS (Vending Corners + Scavenge Crates!) ---
+  // East Back Alley (between front row x=17.5 and back row x=34 -> clear walkway at x=25.8!)
+  placeModel(group, 'Drink_Corner_With_Bins.glb', { x: 28.4, y: 0.12, z: -8.0, rotY: -Math.PI / 2, targetHeight: 2.2 });
+  placeModel(group, 'Short_Drink_Machine.glb',    { x: 28.4, y: 0.12, z: -12.0, rotY: -Math.PI / 2, targetHeight: 1.75 });
+  placeModel(group, 'Cardboard_Boxes.glb',        { x: 23.2, y: 0.12, z: -6.5, rotY: 0.4, targetHeight: 1.25 });
+  obstacles.push({ x: 28.4, z: -8.0, r: 1.1 }, { x: 28.4, z: -12.0, r: 0.8 }, { x: 23.2, z: -6.5, r: 0.85 });
+  const eastAlleyBeacon = makeMiniBeacon(25.8, -8.0, 0xfacc15, '📦 ค้นของในตรอก');
+  group.add(eastAlleyBeacon.group);
+  stations.push({
+    id: 'alley_east',
+    label: 'ค้นลังซัพพลายในตรอกตะวันออก (รับทอง & วัตถุดิบฟรี!)',
+    icon: '📦',
+    x: 25.8,
+    z: -8.0,
+    r: 2.4,
+    action: 'alley_loot',
+    mesh: eastAlleyBeacon
+  });
+
+  // West Back Alley (walkway at x=-25.8!)
+  placeModel(group, 'Drink_Corner_With_Bins.glb', { x: -28.2, y: 0.12, z: 25.0, rotY: Math.PI / 2, targetHeight: 2.2 });
+  placeModel(group, 'Phone_Booth.glb',            { x: -28.2, y: 0.12, z: 16.5, rotY: Math.PI / 2, targetHeight: 2.6 });
+  placeModel(group, 'Cardboard_Boxes.glb',        { x: -23.2, y: 0.12, z: 26.2, rotY: -0.3, targetHeight: 1.25 });
+  placeModel(group, 'Tyre_Stack.glb',             { x: -23.0, y: 0.12, z: 15.2, rotY: 0.5, targetHeight: 1.2 });
+  obstacles.push({ x: -28.2, z: 25.0, r: 1.1 }, { x: -28.2, z: 16.5, r: 0.85 }, { x: -23.2, z: 26.2, r: 0.85 }, { x: -23.0, z: 15.2, r: 0.85 });
+  const westAlleyBeacon = makeMiniBeacon(-25.8, 25.0, 0xfacc15, '📦 ค้นของในตรอก');
+  group.add(westAlleyBeacon.group);
+  stations.push({
+    id: 'alley_west',
+    label: 'ค้นลังซัพพลายในตรอกตะวันตก (รับทอง & วัตถุดิบฟรี!)',
+    icon: '📦',
+    x: -25.8,
+    z: 25.0,
+    r: 2.4,
+    action: 'alley_loot',
+    mesh: westAlleyBeacon
+  });
+
   // ============================================================
-  // 4. USER'S REAL TOKYO STREET FURNITURE & UPGRADED PLANTS!
+  // 4. REAL TOKYO STREET FURNITURE (ALL 8 STREET MODELS!) & LUSH PLANTS
   // ============================================================
-  // Street Lamps lining the Tokyo Boulevard (with 4 shared PointLights for Night Mode!)
   const lampSpecs = [
-    [-4.9, -12.5, 'Road_Lamp.fbx', Math.PI / 2, true],
-    [4.9,  -12.5, 'Road_Lamp.fbx', -Math.PI / 2, true],
-    [-4.9, -1.5,  'Path_Lamp.fbx', Math.PI / 2, false],
-    [4.9,  -1.5,  'Path_Lamp.fbx', -Math.PI / 2, false],
-    [-4.9, 6.2,   'Road_Lamp.fbx', Math.PI / 2, true],
-    [4.9,  6.2,   'Road_Lamp.fbx', -Math.PI / 2, true],
-    [-4.9, 17.2,  'Path_Lamp.fbx', Math.PI / 2, false],
-    [4.9,  17.2,  'Path_Lamp.fbx', -Math.PI / 2, false]
+    [-4.9, -18.0, 'Road_Lamp.glb', Math.PI / 2, true],
+    [4.9,  -18.0, 'Road_Lamp.glb', -Math.PI / 2, true],
+    [-4.9, -9.2,  'Path_Lamp.glb', Math.PI / 2, false],
+    [4.9,  -9.2,  'Path_Lamp.glb', -Math.PI / 2, false],
+    [-4.9, 2.2,   'Road_Lamp.glb', Math.PI / 2, true],
+    [4.9,  2.2,   'Road_Lamp.glb', -Math.PI / 2, true],
+    [-4.9, 15.8,  'Road_Lamp.glb', Math.PI / 2, true],
+    [4.9,  15.8,  'Road_Lamp.glb', -Math.PI / 2, true],
+    [-4.9, 29.5,  'Path_Lamp.glb', Math.PI / 2, false],
+    [4.9,  29.5,  'Path_Lamp.glb', -Math.PI / 2, false],
+    [-16.0, 4.9,  'Path_Lamp.glb', 0, false],
+    [16.0,  4.9,  'Path_Lamp.glb', 0, false],
+    [-16.0, 13.1, 'Path_Lamp.glb', Math.PI, false],
+    [16.0,  13.1, 'Path_Lamp.glb', Math.PI, false]
   ];
   lampSpecs.forEach(([lx, lz, file, rot, hasLight]) => {
-    placeFBX(group, file, { x: lx, y: 0.12, z: lz, rotY: rot, targetHeight: file === 'Road_Lamp.fbx' ? 4.8 : 3.6 });
+    placeModel(group, file, { x: lx, y: 0.12, z: lz, rotY: rot, targetHeight: file === 'Road_Lamp.glb' ? 4.9 : 3.6 });
     if (hasLight) {
-      const pl = new THREE.PointLight(0xffdf80, 0, 18, 1.45);
-      pl.position.set(lx, 4.4, lz);
+      const pl = new THREE.PointLight(0xffdf80, 0, 20, 1.45);
+      pl.position.set(lx, 4.5, lz);
       lampLights.push(pl);
       group.add(pl);
     }
   });
 
-  // Guardrail Fences & Chain Bollards along road curbs (leaving wide gaps at crosswalks)
+  // Guardrail Fences (Straight, Corners & End caps) + Chain Bollards around the Shibuya Intersection!
   [
-    [-4.55, -6.5, Math.PI / 2], [4.55, -6.5, -Math.PI / 2],
-    [-4.55, 7.2,  Math.PI / 2], [4.55, 7.2,  -Math.PI / 2]
+    [-4.6, -10.5, Math.PI / 2], [4.6, -10.5, -Math.PI / 2],
+    [-4.6, -0.5,  Math.PI / 2], [4.6, -0.5,  -Math.PI / 2],
+    [-4.6, 20.5,  Math.PI / 2], [4.6, 20.5,  -Math.PI / 2],
+    [-11.5, 5.2,  0],           [11.5, 5.2,  0],
+    [-11.5, 12.8, Math.PI],     [11.5, 12.8, Math.PI]
   ].forEach(([fx, fz, rot]) => {
-    placeFBX(group, 'Road_Fence_Straight.fbx', { x: fx, y: 0.12, z: fz, rotY: rot, targetHeight: 0.92 });
+    placeModel(group, 'Road_Fence_Straight.glb', { x: fx, y: 0.12, z: fz, rotY: rot, targetHeight: 0.92 });
   });
-  [[-4.6, -2.5], [4.6, -2.5], [-4.6, 4.5], [4.6, 4.5]].forEach(([bx, bz]) => {
-    placeFBX(group, 'Chain_Bollard.fbx', { x: bx, y: 0.12, z: bz, targetHeight: 0.92 });
-  });
+  placeModel(group, 'Road_Fence_Corner_Left.glb',  { x: -4.8, y: 0.12, z: 5.0,  rotY: 0, targetHeight: 0.92 });
+  placeModel(group, 'Road_Fence_Corner_Right.glb', { x: 4.8,  y: 0.12, z: 5.0,  rotY: 0, targetHeight: 0.92 });
+  placeModel(group, 'Road_Fence_Corner_Right.glb', { x: -4.8, y: 0.12, z: 13.0, rotY: Math.PI, targetHeight: 0.92 });
+  placeModel(group, 'Road_Fence_Corner_Left.glb',  { x: 4.8,  y: 0.12, z: 13.0, rotY: Math.PI, targetHeight: 0.92 });
+  placeModel(group, 'Road_Fence_End.glb',          { x: -4.6, y: 0.12, z: -13.2, rotY: Math.PI / 2, targetHeight: 0.92 });
+  placeModel(group, 'Road_Fence_End.glb',          { x: 4.6,  y: 0.12, z: -13.2, rotY: -Math.PI / 2, targetHeight: 0.92 });
 
-  // Upgraded Lush Japanese Trees (from Raider_New_Plants.zip!) & Flowering Bushes
+  // Chain Bollards & Sections lining the North Forecourt Plaza
+  [[-5.2, -20.5], [-5.2, -23.0], [5.2, -20.5], [5.2, -23.0]].forEach(([bx, bz]) => {
+    placeModel(group, 'Chain_Bollard.glb', { x: bx, y: 0.12, z: bz, targetHeight: 0.92 });
+  });
+  placeModel(group, 'Chain_Section.glb', { x: -5.2, y: 0.12, z: -21.75, rotY: Math.PI / 2, targetHeight: 0.72 });
+  placeModel(group, 'Chain_Section.glb', { x: 5.2,  y: 0.12, z: -21.75, rotY: Math.PI / 2, targetHeight: 0.72 });
+
+  // Upgraded Lush Japanese Trees (occludable so Rider stays visible under foliage!)
   const trees = [
-    [-6.0, -14.8, 'Tree_Ginkgo_Gold.fbx', 5.2],
-    [6.0,  -14.8, 'Tree_Maple_Red.fbx',   4.8],
-    [-6.2, 4.2,   'Tree_Camphor.fbx',     5.4],
-    [6.2,  4.2,   'Tree_Ginkgo_Gold.fbx', 5.2],
-    [-6.0, 20.5,  'Tree_Maple_Red.fbx',   4.9],
-    [6.0,  20.5,  'Tree_Camphor.fbx',     5.2],
-    [-11.8, 0.2,  'Tree_Ginkgo_Gold.fbx', 4.6],
-    [11.8,  0.2,  'Tree_Maple_Red.fbx',   4.4]
+    [-6.2, -21.0, 'Tree_Ginkgo_Gold.glb',  5.3],
+    [6.2,  -21.0, 'Tree_Maple_Red.glb',    5.0],
+    [-6.4, -10.8, 'Tree_Camphor.glb',      5.4],
+    [6.4,  -10.8, 'Tree_Ginkgo_Gold.glb',  5.2],
+    [-6.4, 2.0,   'Tree_Maple_Red.glb',    4.8],
+    [6.4,  2.0,   'Tree_Keyaki.glb',       5.2],
+    [-6.4, 15.8,  'Tree_Ginkgo_Green.glb', 5.0],
+    [6.4,  15.8,  'Tree_Maple_Red.glb',    4.9],
+    [-6.2, 24.5,  'Tree_Camphor.glb',      5.3],
+    [6.2,  24.5,  'Tree_Ginkgo_Gold.glb',  5.2],
+    [-6.2, 35.5,  'Tree_Pine.glb',         5.1],
+    [6.2,  35.5,  'Tree_Keyaki.glb',       5.1],
+    [-25.5, 3.8,  'Tree_Ginkgo_Gold.glb',  4.9],
+    [25.5,  3.8,  'Tree_Maple_Red.glb',    4.9],
+    [-25.5, 14.2, 'Tree_Camphor.glb',      5.0],
+    [25.5,  14.2, 'Tree_Ginkgo_Green.glb', 4.9]
   ];
   trees.forEach(([tx, tz, file, th], i) => {
-    placeFBX(group, file, { x: tx, y: 0.12, z: tz, rotY: i * 1.1, targetHeight: th });
-    obstacles.push({ x: tx, z: tz, r: 0.9 });
+    placeModel(group, file, {
+      x: tx, y: 0.12, z: tz, rotY: i * 1.1, targetHeight: th, occludable: true, onPlaced: registerOccluder
+    });
+    obstacles.push({ x: tx, z: tz, r: 0.85 });
   });
 
+  // Colorful Azaleas, Hydrangeas, Flower Pots, Bamboo & Hedges
   const bushes = [
-    [-6.0, -12.6, 'Bush_Azalea_Pink.fbx', 1.05],
-    [6.0,  -12.6, 'Bush_Hydrangea_Blue.fbx', 1.05],
-    [-6.2, 6.2,   'Bush_Hydrangea_Blue.fbx', 1.05],
-    [6.2,  6.2,   'Bush_Azalea_Pink.fbx', 1.05],
-    [-11.5, 8.2,  'Hedge_Flower_2.fbx', 0.95],
-    [11.5,  8.2,  'Hedge_Flower_2.fbx', 0.95]
+    [-6.2, -18.8, 'Bush_Azalea_Pink.glb',      1.05],
+    [6.2,  -18.8, 'Bush_Hydrangea_Blue.glb',   1.05],
+    [-6.4, 0.2,   'Bush_Hydrangea_Purple.glb', 1.05],
+    [6.4,  0.2,   'Bush_Azalea_Red.glb',       1.05],
+    [-6.4, 17.8,  'Pot_Flower.glb',            1.05],
+    [6.4,  17.8,  'Pot_Broadleaf_Terra.glb',   1.15],
+    [-12.2, 4.2,  'Hedge_Flower_2.glb',        0.95],
+    [12.2,  4.2,  'Hedge_Flower_2.glb',        0.95],
+    [-12.2, 13.8, 'Hedge_Flower_2.glb',        0.95],
+    [12.2,  13.8, 'Hedge_Flower_2.glb',        0.95],
+    [-22.5, -21.5, 'Bamboo_Clump.glb',         3.2],
+    [22.5,  -21.5, 'Bamboo_Clump.glb',         3.2],
+    [-11.8, 22.4, 'Pot_Flower.glb',            1.0],
+    [11.8,  22.4, 'Pot_Broadleaf_Terra.glb',   1.1]
   ];
   bushes.forEach(([bx, bz, file, bh]) => {
-    placeFBX(group, file, { x: bx, y: 0.12, z: bz, targetHeight: bh });
+    placeModel(group, file, { x: bx, y: 0.12, z: bz, targetHeight: bh });
   });
 
-  // Strolling Chibi Tokyo Citizens along the Slate Sidewalks
+  // Strolling Chibi Tokyo Citizens along North-South & East-West Sidewalks!
   const walkers = [
-    { x1: -5.4, z1: -10.5, x2: -5.4, z2: 18.0, speed: 1.5, phase: 0.15, cfg: { shirt: 0x3b82f6, hair: 0x1e293b } },
-    { x1: 5.4,  z1: 18.0,  x2: 5.4,  z2: -10.5, speed: 1.35, phase: 0.6, cfg: { shirt: 0xf43f5e, hair: 0x78350f } }
+    { x1: -5.4, z1: -16.0, x2: -5.4, z2: 3.5,   speed: 1.4, phase: 0.15, cfg: { shirt: 0x3b82f6, hair: 0x1e293b } },
+    { x1: 5.4,  z1: 3.5,   x2: 5.4,  z2: -16.0, speed: 1.3, phase: 0.6,  cfg: { shirt: 0xf43f5e, hair: 0x78350f } },
+    { x1: -5.4, z1: 14.5,  x2: -5.4, z2: 34.0,  speed: 1.25, phase: 0.3, cfg: { shirt: 0x10b981, hair: 0x1e293b } },
+    { x1: 5.4,  z1: 34.0,  x2: 5.4,  z2: 14.5,  speed: 1.45, phase: 0.8, cfg: { shirt: 0xf59e0b, hair: 0x451a03 } },
+    { x1: -26.0, z1: 4.5,  x2: 26.0, z2: 4.5,   speed: 0.9, phase: 0.45, cfg: { shirt: 0xa855f7, hair: 0x0f172a } }
   ];
   walkers.forEach(w => {
     const npc = makeChibiNPC(w.cfg);
     group.add(npc);
     animCallbacks.push(t => {
-      const u = (Math.sin(t * 0.2 * w.speed + w.phase * 6) + 1) * 0.5;
+      const u = (Math.sin(t * 0.18 * w.speed + w.phase * 6) + 1) * 0.5;
       const nx = w.x1 + (w.x2 - w.x1) * u;
       const nz = w.z1 + (w.z2 - w.z1) * u;
-      const dir = Math.cos(t * 0.2 * w.speed + w.phase * 6) >= 0 ? 0 : Math.PI;
+      const dir = Math.cos(t * 0.18 * w.speed + w.phase * 6) >= 0 ? 0 : Math.PI;
       npc.position.set(nx, 0.12 + Math.abs(Math.sin(t * 7)) * 0.08, nz);
       npc.rotation.y = Math.atan2(w.x2 - w.x1, w.z2 - w.z1) + dir;
     });
@@ -583,9 +926,9 @@ export function buildTokyoMetropolis() {
   const petals = [];
   const petalGeo = new THREE.PlaneGeometry(0.18, 0.12);
   const petalMat = new THREE.MeshBasicMaterial({ color: 0xf9a8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 48; i++) {
     const p = new THREE.Mesh(petalGeo, petalMat);
-    p.position.set((Math.random() - 0.5) * 34, 1 + Math.random() * 8, (Math.random() - 0.5) * 38);
+    p.position.set((Math.random() - 0.5) * 56, 1 + Math.random() * 9, (Math.random() - 0.5) * 62);
     group.add(p);
     petals.push({ mesh: p, spd: 0.65 + Math.random() * 0.55, seed: Math.random() * 10 });
   }
@@ -596,34 +939,48 @@ export function buildTokyoMetropolis() {
       p.mesh.rotation.x += dt * 2.1;
       p.mesh.rotation.z += dt * 1.6;
       if (p.mesh.position.y < 0.15) {
-        p.mesh.position.y = 8.5;
-        p.mesh.position.x = (Math.random() - 0.5) * 34;
+        p.mesh.position.y = 9.5;
+        p.mesh.position.x = (Math.random() - 0.5) * 56;
       }
     }
   });
 
-  // Named city landmark coordinates for Quick-Walk Bar
+  // Named city landmark destinations for Quick-Walk Bar (with clean crosswalk entryZ!)
   const buildings = [
-    { id: 'summon_hall', name: 'โซน Summon กาชาอีเว้น', icon: '🎰', cx: 9.2, cz: -7.2 },
-    { id: 'rider_lab',   name: 'โรงช่างคราฟต์เข็มขัด', icon: '🛠️', cx: -9.2, cz: -7.2 },
-    { id: 'warp_station', name: 'ลานวาร์ปโตเกียว', icon: '🌀', cx: 0, cz: -15.5 },
-    { id: 'rider_cafe',  name: 'คาเฟ่ไรเดอร์ & ฮีล', icon: '☕', cx: -8.8, cz: 14.5 },
-    { id: 'rider_hall',  name: 'เข็มขัดแปลงร่าง & สเตตัส', icon: '🏆', cx: 8.8, cz: 14.5 }
+    { id: 'summon_hall',   name: 'โซน Summon กาชาอีเว้น', icon: '🎰', cx: 9.2,  cz: -14.0, entryZ: -15.5, tab: 'gacha' },
+    { id: 'rider_lab',     name: 'โรงช่างคราฟต์เข็มขัด',  icon: '🛠️', cx: -9.2, cz: -14.0, entryZ: -15.5, tab: 'craft' },
+    { id: 'warp_station',  name: 'ลานวาร์ปโตเกียว',        icon: '🌀', cx: 0,    cz: -20.5, entryZ: -20.5, tab: 'stageModal' },
+    { id: 'rider_cafe',    name: 'ร้านราเมน & คาเฟ่ฮีล',   icon: '🍜', cx: -9.2, cz: 20.0,  entryZ: 13.9,  tab: 'missions' },
+    { id: 'conbini_shop',  name: 'ร้านคอนบินิ 24 ชม.',     icon: '🏪', cx: 9.6,  cz: 20.0,  entryZ: 13.9,  tab: null },
+    { id: 'rider_hall',    name: 'เข็มขัดแปลงร่าง & สเตตัส', icon: '🏆', cx: 9.6,  cz: 31.4,  entryZ: 26.5,  tab: 'drivers' },
+    { id: 'arcade_corner', name: 'โซนตู้เกม & ตู้กดน้ำ',    icon: '🕹️', cx: 10.6, cz: -7.5,  entryZ: -4.5,  tab: null }
   ];
+
+  // Exact road vs raised sidewalk elevation
+  function getGroundY(x, z) {
+    const onNSRoad = Math.abs(x) < 4.45 && z > -18.0;
+    const onEWRoad = z > 5.55 && z < 12.45;
+    return (onNSRoad || onEWRoad) ? 0.02 : 0.12;
+  }
 
   return {
     group,
     halfSize: TOKYO_HALF,
     obstacles,
     boxObstacles,
+    occluders,
     stations,
     buildings,
     lampLights,
     winMats,
+    getGroundY,
     updateWorld(t, dt) {
       for (const cb of animCallbacks) cb(t, dt);
       for (const st of stations) {
-        if (st.mesh?.label) st.mesh.label.position.y = 2.85 + Math.sin(t * 2.6 + st.x) * 0.12;
+        if (st.mesh?.label) {
+          const base = st.mesh.baseLabelY ?? 2.85;
+          st.mesh.label.position.y = base + Math.sin(t * 2.6 + st.x) * 0.12;
+        }
       }
       return null;
     }
