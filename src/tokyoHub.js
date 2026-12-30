@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DRIVERS, TOKYO_HALF } from './data.js';
 import { createChibiRider } from './models.js';
+import { placeFBX } from './assetLoader.js';
 
 function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -875,14 +876,25 @@ export function buildTokyoMetropolis() {
     altar.add(stage1, stage2, holoRing1, holoRing2, summonCrystal);
     b.interiorGroup.add(altar);
 
-    // INTERIOR 2: Row of 5 3D Gachapon Capsule Machines along North back wall
+    // INTERIOR 2: User's Real 3D Gachapon Capsule Machines + Card Battle Arcade + Movie Poster Board!
+    const gachaPlaceholder = new THREE.Group();
     const gachaCols = [0xef4444, 0x0ea5e9, 0xf59e0b, 0xa855f7, 0x10b981];
     for (let i = 0; i < 5; i++) {
       const gm = makeGachaponUnit(gachaCols[i]);
       gm.position.set(-3.9 + i * 1.1, 0, -4.25);
-      b.interiorGroup.add(gm);
+      gachaPlaceholder.add(gm);
     }
-    b.boxObstacles.push({ minX: 15.0 - 4.4, maxX: 15.0 + 1.0, minZ: -2.2 - 4.7, maxZ: -2.2 - 3.7 });
+    b.interiorGroup.add(gachaPlaceholder);
+    placeFBX(b.interiorGroup, 'Capsule_Machines.fbx', {
+      x: -2.4, y: 0, z: -4.15, rotY: Math.PI, targetHeight: 1.95, placeholder: gachaPlaceholder
+    });
+    placeFBX(b.interiorGroup, 'Card_Battle_Arcade.fbx', {
+      x: 1.4, y: 0, z: -4.15, rotY: Math.PI, targetHeight: 2.15
+    });
+    placeFBX(b.interiorGroup, 'Movie_Poster_Board.fbx', {
+      x: -4.5, y: 0, z: -2.6, rotY: -Math.PI * 0.65, targetHeight: 2.05
+    });
+    b.boxObstacles.push({ minX: 15.0 - 4.4, maxX: 15.0 + 2.2, minZ: -2.2 - 4.7, maxZ: -2.2 - 3.6 });
 
     // INTERIOR 3: Wall Banner Poster behind Gacha Row
     const bannerTex = makeSignTexture({
@@ -1235,13 +1247,19 @@ export function buildTokyoMetropolis() {
     b.interiorGroup.add(counter, pastryGlass, espresso, barista);
     b.boxObstacles.push({ minX: -14.5 - 4.5, maxX: -14.5 + 1.7, minZ: 16.5 - 4.3, maxZ: 16.5 - 1.9 });
 
-    // Café Tables & Chairs
+    // User's Real 3D Rider Café Furniture Set & Flower Pots!
+    const cafeFallback = new THREE.Group();
     [[-3.2, 0.6], [-3.2, 2.8]].forEach(([tx, tz]) => {
       const ct = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.74, 14), mat(0xd97706));
       ct.position.set(tx, 0.37, tz);
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.16, 10), mat(0xffffff));
-      cup.position.set(tx + 0.2, 0.82, tz);
-      b.interiorGroup.add(ct, cup);
+      cafeFallback.add(ct);
+    });
+    b.interiorGroup.add(cafeFallback);
+    placeFBX(b.interiorGroup, 'Rider_Cafe_Set.fbx', {
+      x: -2.8, y: 0, z: 1.6, rotY: Math.PI / 2, targetHeight: 1.25, placeholder: cafeFallback
+    });
+    placeFBX(b.interiorGroup, 'Pot_Flower.fbx', {
+      x: 3.8, y: 0, z: -3.2, rotY: 0, targetHeight: 1.05
     });
 
     // INTERIOR 2: Emerald Nano-Recovery Lounge Pad!
@@ -1379,61 +1397,91 @@ export function buildTokyoMetropolis() {
   }
 
   // ============================================================
-  // 4. STREET PROPS, VENDING MACHINES, SAKURA TREES & CITIZENS
+  // 4. USER'S REAL 3D STREET PROPS, VENDING MACHINES, LAMPS & TREES!
   // ============================================================
-  // Japanese Vending Machine Bank near Summon Hall & Hall of Riders
+  // Real 3D Japanese Street Drink Machines & Phone Booth
   [
-    [7.8, 10.6, 0xdc2626, 0],
-    [8.9, 10.6, 0x0284c7, 0],
-    [-8.2, -8.5, 0x0284c7, 0],
-    [8.2, -8.5, 0xf59e0b, 0]
-  ].forEach(([vx, vz, vc, rot]) => {
-    const vm = makeVendingMachine(vc);
-    vm.position.set(vx, 0, vz);
-    vm.rotation.y = rot;
-    group.add(vm);
-    obstacles.push({ x: vx, z: vz, r: 0.75 });
+    [7.8, 10.6, Math.PI],
+    [-8.2, -8.5, Math.PI],
+    [8.2, -8.5, Math.PI]
+  ].forEach(([vx, vz, rot]) => {
+    const fallback = makeVendingMachine(0xdc2626);
+    fallback.position.set(vx, 0, vz);
+    group.add(fallback);
+    placeFBX(group, 'Street_Drink_Machine.fbx', {
+      x: vx, y: 0, z: vz, rotY: rot, targetHeight: 2.25, placeholder: fallback
+    });
+    obstacles.push({ x: vx, z: vz, r: 0.85 });
   });
 
-  // Lush Sakura Trees lining the Tokyo Boulevards
-  const sakuraCoords = [
-    [-6.2, -9.8], [6.2, -9.8],
-    [-6.2, 10.8], [6.2, 10.8],
-    [-5.8, 22.5], [5.8, 22.5],
-    [-23.5, 4.2], [23.5, 4.2],
-    [-23.5, 9.5], [23.5, 9.5]
+  // Real 3D Tokyo Phone Booth near Plaza South-East
+  placeFBX(group, 'Phone_Booth.fbx', { x: 7.4, y: 0, z: 12.6, rotY: Math.PI / 2, targetHeight: 2.65 });
+  obstacles.push({ x: 7.4, z: 12.6, r: 0.85 });
+
+  // Real 3D Tokyo Guardrail Fences & Chain Bollards lining main avenues
+  [
+    [-3.7, -6.2, Math.PI / 2], [3.7, -6.2, -Math.PI / 2],
+    [-3.7, 15.2, Math.PI / 2], [3.7, 15.2, -Math.PI / 2]
+  ].forEach(([fx, fz, rot]) => {
+    placeFBX(group, 'Road_Fence_Straight.fbx', { x: fx, y: 0, z: fz, rotY: rot, targetHeight: 0.95 });
+  });
+  [[-4.2, 2.5], [4.2, 2.5], [-4.2, 8.9], [4.2, 8.9]].forEach(([bx, bz]) => {
+    placeFBX(group, 'Chain_Bollard.fbx', { x: bx, y: 0, z: bz, targetHeight: 0.95 });
+  });
+
+  // Real 3D Japanese Trees (Ginkgo Gold, Maple Red, Camphor) + Flower Bushes!
+  const treePlacements = [
+    [-6.2, -9.8, 'Tree_Ginkgo_Gold.fbx'],
+    [6.2, -9.8, 'Tree_Maple_Red.fbx'],
+    [-6.2, 10.8, 'Tree_Maple_Red.fbx'],
+    [6.2, 10.8, 'Tree_Ginkgo_Gold.fbx'],
+    [-5.8, 22.5, 'Tree_Camphor.fbx'],
+    [5.8, 22.5, 'Tree_Ginkgo_Gold.fbx'],
+    [-23.5, 4.2, 'Tree_Maple_Red.fbx'],
+    [23.5, 4.2, 'Tree_Camphor.fbx'],
+    [-23.5, 9.5, 'Tree_Ginkgo_Gold.fbx'],
+    [23.5, 9.5, 'Tree_Maple_Red.fbx']
   ];
-  sakuraCoords.forEach(([tx, tz]) => {
-    const tree = makeSakuraTreeLush();
-    tree.position.set(tx, 0, tz);
-    group.add(tree);
+  treePlacements.forEach(([tx, tz, file], idx) => {
+    const fallback = makeSakuraTreeLush();
+    fallback.position.set(tx, 0, tz);
+    group.add(fallback);
+    placeFBX(group, file, {
+      x: tx, y: 0, z: tz, rotY: idx * 0.9, targetHeight: 4.8, placeholder: fallback
+    });
     obstacles.push({ x: tx, z: tz, r: 0.95 });
   });
 
-  // Street Lamps (emissive bulbs + 4 shared strategic PointLights for fast 60fps iPad rendering!)
+  // Real 3D Azalea & Hydrangea Bushes flanking walkways
+  [
+    [-7.4, -4.6, 'Bush_Azalea_Pink.fbx'],
+    [7.4, -4.6, 'Bush_Hydrangea_Blue.fbx'],
+    [-7.4, 19.6, 'Bush_Hydrangea_Blue.fbx'],
+    [7.4, 19.6, 'Bush_Azalea_Pink.fbx']
+  ].forEach(([bx, bz, file]) => {
+    placeFBX(group, file, { x: bx, y: 0, z: bz, targetHeight: 1.05 });
+  });
+
+  // Real 3D Tokyo Road Lamps (with 4 shared night PointLights for 60fps iPad performance!)
   const lampCoords = [
-    [-4.6, 1.8, true], [4.6, 1.8, true],
-    [-4.6, 9.8, true], [4.6, 9.8, true],
-    [-4.6, -9.2, false], [4.6, -9.2, false],
-    [-4.6, 18.5, false], [4.6, 18.5, false]
+    [-4.6, 1.8, true, Math.PI / 2], [4.6, 1.8, true, -Math.PI / 2],
+    [-4.6, 9.8, true, Math.PI / 2], [4.6, 9.8, true, -Math.PI / 2],
+    [-4.6, -9.2, false, Math.PI / 2], [4.6, -9.2, false, -Math.PI / 2],
+    [-4.6, 18.5, false, Math.PI / 2], [4.6, 18.5, false, -Math.PI / 2]
   ];
-  lampCoords.forEach(([lx, lz, hasLight]) => {
+  lampCoords.forEach(([lx, lz, hasLight, rot]) => {
     const lg = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 3.8, 8), mat(0x1e293b, { metalness: 0.7 }));
-    pole.position.y = 1.9;
-    pole.castShadow = true;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.08), mat(0x1e293b));
-    arm.position.set(lx < 0 ? 0.3 : -0.3, 3.75, 0);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mat(0xfef08a, { emissive: 0xfde047, emissiveIntensity: 1.2 }));
-    bulb.position.set(lx < 0 ? 0.55 : -0.55, 3.68, 0);
-    lg.add(pole, arm, bulb);
+    lg.position.set(lx, 0, lz);
+    const poleFallback = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 3.8, 8), mat(0x1e293b, { metalness: 0.7 }));
+    poleFallback.position.y = 1.9;
+    lg.add(poleFallback);
+    placeFBX(lg, 'Road_Lamp.fbx', { x: 0, y: 0, z: 0, rotY: rot, targetHeight: 4.5, placeholder: poleFallback });
     if (hasLight) {
       const pl = new THREE.PointLight(0xffdf80, 0, 16, 1.5);
-      pl.position.set(0, 3.6, 0);
+      pl.position.set(0, 4.1, 0);
       lampLights.push(pl);
       lg.add(pl);
     }
-    lg.position.set(lx, 0, lz);
     group.add(lg);
   });
 
@@ -1457,7 +1505,7 @@ export function buildTokyoMetropolis() {
   });
 
   // ============================================================
-  // 5. GRAND OUTER TOKYO SKYLINE, MONORAIL TRAIN & SAKURA PETALS
+  // 5. GRAND OUTER TOKYO SKYLINE (USER'S REAL 3D BUILDINGS!), MONORAIL & PETALS
   // ============================================================
   const tower = makeTokyoTowerGrand();
   tower.group.position.set(0, 0, -34);
@@ -1466,23 +1514,25 @@ export function buildTokyoMetropolis() {
     tower.beacon.material.emissiveIntensity = 1.1 + Math.sin(t * 5) * 0.8;
   });
 
-  const skyBlocks = [
-    [-22, -29, 9, 19, 7, 0x1e293b, 0x38bdf8, { title: 'KAMEN CORP', sub: '仮面ライダー本社', bg: '#0f172a', border: '#38bdf8' }],
-    [-11, -30, 8, 24, 7, 0x172033, 0xfef08a, null],
-    [11, -30, 8, 22, 7, 0x27272a, 0xf472b6, { title: 'TOKYO DOME-R', sub: 'イベントアリーナ', bg: '#2e1065', border: '#f472b6' }],
-    [22, -29, 9, 18, 7, 0x1e1b4b, 0xfde047, { title: 'AKIBA ARCADE', sub: 'ゲーム＆ガチャ', bg: '#172554', border: '#fde047' }],
-    [-31, -13, 7, 16, 9, 0x334155, 0x67e8f9, null],
-    [-31, 4, 7, 20, 9, 0x1e293b, 0xfbbf24, null],
-    [-31, 20, 7, 15, 9, 0x27272a, 0x34d399, null],
-    [31, -13, 7, 17, 9, 0x1e293b, 0x38bdf8, null],
-    [31, 4, 7, 21, 9, 0x312e81, 0xf472b6, null],
-    [31, 20, 7, 15, 9, 0x1f2937, 0xfef08a, null]
+  // User's Authentic 3D Japanese Buildings framing the entire Tokyo skyline!
+  const realBuildings = [
+    [-21, -28.5, 0, 11.5, '06_Bookshop_Whole.fbx'],
+    [-11, -28.5, 0, 13.5, '07_Corner_Whole.fbx'],
+    [11, -28.5, 0, 13.0, '06_Bookshop_Whole.fbx'],
+    [21, -28.5, 0, 12.0, '07_Corner_Whole.fbx'],
+    [-28.5, -13.0, Math.PI / 2, 7.8, '01_Conbini_Whole.fbx'],
+    [-28.5, 5.5, Math.PI / 2, 8.2, '02_Ramen_Whole.fbx'],
+    [-28.5, 20.0, Math.PI / 2, 9.2, '03_Shophouse_Whole.fbx'],
+    [28.5, -13.0, -Math.PI / 2, 8.2, '02_Ramen_Whole.fbx'],
+    [28.5, 5.5, -Math.PI / 2, 7.8, '01_Conbini_Whole.fbx'],
+    [28.5, 20.0, -Math.PI / 2, 9.2, '03_Shophouse_Whole.fbx']
   ];
-  skyBlocks.forEach(([x, z, bw, bh, bd, col, win, sign]) => {
-    const sb = makeSkyscraper(bw, bh, bd, col, win, sign);
-    sb.group.position.set(x, 0, z);
-    winMats.push(sb.winMat);
-    group.add(sb.group);
+  realBuildings.forEach(([x, z, rotY, targetH, file]) => {
+    const ph = makeSkyscraper(7, targetH, 6, 0x1e293b, 0x38bdf8, null);
+    ph.group.position.set(x, 0, z);
+    winMats.push(ph.winMat);
+    group.add(ph.group);
+    placeFBX(group, file, { x, y: 0, z, rotY, targetHeight: targetH, placeholder: ph.group });
   });
 
   // Elevated Yamanote / Tokyo Monorail Viaduct + Animated Gliding Train!
