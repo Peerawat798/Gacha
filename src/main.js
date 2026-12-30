@@ -4,6 +4,7 @@ import { createSFX } from './audio.js';
 import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createTowerChestMesh, createDropMesh } from './models.js';
 import { buildZoneWorld } from './world.js';
 import { updateAssetGlowForTime, beginLoadBatch, waitForLoadBatch, clearWorldAssetInstances } from './assetLoader.js';
+import { spawnAnimeSlash, spawnImpactCrown, spawnRadialSparks, updateSlashVfx, clearSlashVfx } from './slashVfx.js';
 
 const el = id => document.getElementById(id);
 const SAVE_KEY = 'henshin_3d_tokyo_v1';
@@ -149,6 +150,10 @@ const player = {
   sp: 35,
   atkCd: 0,
   atkTimer: 0,
+  atkDur: 0.20,
+  comboStep: 0,
+  comboReset: 0,
+  lastCombo: 0,
   invuln: 0,
   anim: 0,
   moving: false
@@ -247,6 +252,7 @@ function clearDynamicEntities() {
   drops.forEach(d => scene.remove(d.mesh));
   projectiles.forEach(p => scene.remove(p.mesh));
   rings.forEach(r => fxGroup.remove(r.mesh));
+  clearSlashVfx(fxGroup);
   enemies = [];
   ores = [];
   crates = [];
@@ -803,34 +809,91 @@ function doAttack() {
   }
   const drv = getDriver(save.currentDriver);
   const d = getDerived();
-  player.atkCd = 0.25 / (0.85 + drv.spdM * 0.16);
-  player.atkTimer = 0.18;
+  const step = player.comboStep;
+  player.comboStep = (player.comboStep + 1) % 3;
+  player.comboReset = 1.65;
+  player.lastCombo = step;
+
+  player.atkCd = (step === 2 ? 0.28 : 0.22) / (0.85 + drv.spdM * 0.16);
+  player.atkDur = step === 2 ? 0.28 : 0.20;
+  player.atkTimer = player.atkDur;
   sfx.slash();
 
-  const reach = 2.85;
+  const reach = step === 2 ? 3.65 : 3.10;
+  const groundY = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
+
+  // Auto-turn toward nearest enemy in strike range before unleashing the slash VFX
+  let nearestE = null;
+  let nearestD = 999;
+  for (const e of enemies) {
+    const dist = Math.hypot(e.x - player.x, e.z - player.z);
+    if (dist < reach + e.r && dist < nearestD) {
+      nearestD = dist;
+      nearestE = e;
+    }
+  }
+  if (nearestE) {
+    player.yaw = Math.atan2(nearestE.x - player.x, nearestE.z - player.z);
+  }
+
+  // Launch dramatic multi-layered Anime 3D Sword Slash + Fiery Spark Shower!
+  spawnAnimeSlash(fxGroup, {
+    x: player.x,
+    y: groundY + 0.88,
+    z: player.z,
+    yaw: player.yaw,
+    comboStep: step,
+    scale: step === 2 ? 1.18 : 1.0,
+    accentHex: drv.c.fx
+  });
+
   let hitAny = false;
+  let spawnedCrown = false;
 
   for (const e of enemies) {
     const dist = Math.hypot(e.x - player.x, e.z - player.z);
     if (dist < reach + e.r) {
-      player.yaw = Math.atan2(e.x - player.x, e.z - player.z);
       const crit = Math.random() * 100 < d.crit;
-      const dmg = Math.max(1, Math.round(d.atk * (crit ? 1.75 : 1) * (0.94 + Math.random() * 0.12)));
+      const comboMult = step === 2 ? 1.28 : 1.0;
+      const dmg = Math.max(1, Math.round(d.atk * comboMult * (crit ? 1.75 : 1) * (0.94 + Math.random() * 0.12)));
       e.hp -= dmg;
-      e.hitFlash = 0.12;
+      e.hitFlash = 0.14;
       sfx.hit(crit);
       addPopup3D(e.x, 1.8, e.z, crit ? `${dmg}!` : `${dmg}`, crit ? '#facc15' : '#ffffff');
       hitAny = true;
+
+      // Blinding white jagged Anime Impact Crown on Crit, Combo-3 Finisher, or Kill; fiery sparks on normal hits!
+      if ((crit || step === 2 || e.hp <= 0) && !spawnedCrown) {
+        spawnImpactCrown(fxGroup, {
+          x: e.x,
+          y: groundY + 0.25,
+          z: e.z,
+          scale: crit || e.hp <= 0 ? 1.22 : 1.08,
+          sparkCount: crit ? 38 : 28
+        });
+        spawnedCrown = true;
+      } else {
+        spawnRadialSparks(fxGroup, e.x, groundY + 0.85, e.z, 20, 1.05);
+      }
+
       if (e.hp <= 0) handleKill(e);
     }
   }
   enemies = enemies.filter(e => e.hp > 0);
+
+  // On 3rd-hit Combo Finisher swung in open air, unleash the signature Photo-2 white anime impact crown right at the strike!
+  if (step === 2 && !spawnedCrown) {
+    const fxX = player.x + Math.sin(player.yaw) * 1.15;
+    const fxZ = player.z + Math.cos(player.yaw) * 1.15;
+    spawnImpactCrown(fxGroup, { x: fxX, y: groundY + 0.25, z: fxZ, scale: 1.12, sparkCount: 30 });
+  }
 
   for (const o of ores) {
     if (Math.hypot(o.x - player.x, o.z - player.z) < reach) {
       o.hp -= 1;
       sfx.hit(false);
       spawnRing(o.x, o.z, MAT_META[o.kind].color, 1.3);
+      spawnRadialSparks(fxGroup, o.x, groundY + 0.65, o.z, 14, 0.85);
       if (o.hp <= 0) {
         scene.remove(o.mesh.group);
         spawnDrop(o.x, o.z, o.kind, 1 + (Math.random() < 0.35 ? 1 : 0));
@@ -844,6 +907,7 @@ function doAttack() {
       c.hp -= 1;
       sfx.hit(false);
       spawnRing(c.x, c.z, 0xfbbf24, 1.4);
+      spawnRadialSparks(fxGroup, c.x, groundY + 0.65, c.z, 14, 0.85);
       if (c.hp <= 0) {
         scene.remove(c.mesh);
         spawnDrop(c.x, c.z, 'gold', 30);
@@ -856,7 +920,9 @@ function doAttack() {
 
   if (hitAny) {
     player.sp = Math.min(100, player.sp + 11);
-    shake = 0.08;
+    shake = step === 2 ? 0.16 : 0.09;
+  } else if (step === 2) {
+    shake = 0.07;
   }
 }
 
@@ -878,18 +944,43 @@ function doSkill() {
   }
   const drv = getDriver(save.currentDriver);
   const d = getDerived();
+  const groundY = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
   player.sp = 0;
   player.invuln = 0.8;
-  shake = 0.28;
+  player.atkDur = 0.34;
+  player.atkTimer = 0.34;
+  player.lastCombo = 2;
+  shake = 0.32;
   sfx.henshin();
   spawnRing(player.x, player.z, drv.c.fx, 7.5);
+
+  // Massive Ultimate Hurricane Slash + Gigantic Blinding White Anime Impact Crown!
+  spawnAnimeSlash(fxGroup, {
+    x: player.x,
+    y: groundY + 0.95,
+    z: player.z,
+    yaw: player.yaw,
+    comboStep: 2,
+    scale: 1.95,
+    accentHex: drv.c.fx,
+    isUltimate: true
+  });
+  spawnImpactCrown(fxGroup, {
+    x: player.x,
+    y: groundY + 0.2,
+    z: player.z,
+    scale: 1.85,
+    sparkCount: 48
+  });
+
   showCutin(drv.skill.toUpperCase() + '!', `${drv.name} • ${drv.belt}`, drv.c.eye);
 
   for (const e of enemies) {
     if (Math.hypot(e.x - player.x, e.z - player.z) < 7.8) {
       const dmg = Math.round(d.atk * 3.2);
       e.hp -= dmg;
-      e.hitFlash = 0.16;
+      e.hitFlash = 0.18;
+      spawnRadialSparks(fxGroup, e.x, groundY + 0.9, e.z, 14, 1.1);
       addPopup3D(e.x, 2.2, e.z, `${dmg}!`, '#fde047');
       if (e.hp <= 0) handleKill(e);
     }
@@ -1349,6 +1440,10 @@ function update(dt) {
   if (shake > 0) shake -= dt;
   if (player.atkCd > 0) player.atkCd -= dt;
   if (player.atkTimer > 0) player.atkTimer -= dt;
+  if (player.comboReset > 0) {
+    player.comboReset -= dt;
+    if (player.comboReset <= 0) player.comboStep = 0;
+  }
   if (player.invuln > 0) player.invuln -= dt;
   if (cutinTimer > 0) {
     cutinTimer -= dt;
@@ -1460,12 +1555,30 @@ function update(dt) {
       if (riderRig.halo) riderRig.halo.rotation.z += dt * 1.6;
 
       if (player.atkTimer > 0) {
-        const p = 1 - player.atkTimer / 0.18;
-        riderRig.rightArm.rotation.x = -1.7 + p * 1.2;
-        riderRig.slashArc.visible = true;
-        riderRig.slashArc.rotation.z = -Math.PI * 0.7 + p * Math.PI * 0.5;
+        const p = Math.min(1, 1 - player.atkTimer / Math.max(0.05, player.atkDur || 0.20));
+        const ease = 1 - Math.pow(1 - p, 2.5);
+        if (player.lastCombo === 2) {
+          // 360° Full Whirlwind Hurricane Spin!
+          riderRig.body.rotation.y = ease * Math.PI * 2;
+          riderRig.rightArm.rotation.x = -1.45;
+          riderRig.rightArm.rotation.z = -0.85;
+          riderRig.leftArm.rotation.x = -0.6;
+        } else if (player.lastCombo === 1) {
+          // Reverse Diagonal Backhand Slash (Left -> Right)
+          riderRig.body.rotation.y = 0.85 - ease * 1.75;
+          riderRig.rightArm.rotation.x = -1.55 + ease * 0.4;
+          riderRig.rightArm.rotation.z = 0.65 - ease * 1.45;
+        } else {
+          // Wide Sweeping Cleave (Right -> Left)
+          riderRig.body.rotation.y = -0.9 + ease * 1.85;
+          riderRig.rightArm.rotation.x = -1.55 + ease * 0.35;
+          riderRig.rightArm.rotation.z = -0.75 + ease * 1.5;
+        }
+        riderRig.slashArc.visible = false;
       } else {
+        riderRig.body.rotation.y *= Math.max(0, 1 - dt * 16);
         riderRig.rightArm.rotation.x = -swing * 0.45;
+        riderRig.rightArm.rotation.z *= Math.max(0, 1 - dt * 16);
         riderRig.leftArm.rotation.x = swing * 0.45;
         riderRig.slashArc.visible = false;
       }
@@ -1651,6 +1764,7 @@ function update(dt) {
     if (r.life <= 0) fxGroup.remove(r.mesh);
   }
   rings = rings.filter(r => r.life > 0);
+  updateSlashVfx(fxGroup, dt);
 
   // Locked Top-Down Angled 3D Camera
   const zNow = getZone(save.zone);
