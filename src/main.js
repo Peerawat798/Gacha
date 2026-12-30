@@ -256,6 +256,7 @@ function clearDynamicEntities() {
 }
 
 let towerState = { floor: 1, cleared: false, chest: null, chestOpened: false };
+let towerReturnZone = 'shibuya';
 let campRespawnTimers = {};
 
 function clearTowerChest() {
@@ -270,6 +271,11 @@ async function enterZone(zoneId, opts = {}) {
   if (!z.isSafe && !z.isTower && save.lv < z.reqLv && !save.devMode) {
     showToast(`🔒 ต้องมีอย่างน้อย LV ${z.reqLv} เพื่อเข้า "${z.name}"`);
     return;
+  }
+
+  // Remember which farming stage the Rider entered the physical 3D Tower from!
+  if (z.isTower && save.zone && save.zone !== 'tokyo' && save.zone !== 'tower_climb') {
+    towerReturnZone = save.zone;
   }
 
   const floorNum = z.isTower ? Math.max(1, Math.min(12, opts.towerFloor || 1)) : 1;
@@ -312,8 +318,8 @@ async function enterZone(zoneId, opts = {}) {
   }
 
   player.x = 0;
-  player.z = z.isSafe ? 14.5 : z.isTower ? 11.5 : 38.0;
-  player.yaw = Math.PI;
+  player.z = z.isSafe ? 14.5 : z.isTower ? 11.5 : (opts.spawnAtTower ? -32.2 : 38.0);
+  player.yaw = opts.spawnAtTower ? 0 : Math.PI;
   if (riderRig) {
     const gy = worldData?.getGroundY ? worldData.getGroundY(player.x, player.z) : 0.02;
     riderRig.root.position.set(player.x, gy, player.z);
@@ -931,6 +937,10 @@ function triggerStation(st) {
   }
   if (st.action === 'towerModal') {
     openTowerModal();
+    return;
+  }
+  if (st.action === 'exit_tower') {
+    enterZone(towerReturnZone || 'shibuya', { spawnAtTower: true });
     return;
   }
   if (st.action === 'tower_chest') {
@@ -1712,13 +1722,27 @@ function drawRadar() {
   ctx.moveTo(4, H / 2); ctx.lineTo(W - 4, H / 2);
   ctx.stroke();
 
-  // Portals & Tower Chest
+  // Portals, Physical 3D Tower & Tower Chest
   for (const st of worldData.stations) {
     const [sx, sy] = toR(st.x, st.z);
-    ctx.fillStyle = st.id === 'tower_chest' || st.id === 'enter_tower' || st.id === 'tower_next' ? '#facc15' : '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
-    ctx.fill();
+    if (st.id === 'enter_tower') {
+      // Bold pulsing gold Tower Landmark icon on the radar!
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(sx - 5.5, sy - 5.5, 11, 11);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(sx - 5.5, sy - 5.5, 11, 11);
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('T', sx, sy + 0.5);
+    } else {
+      ctx.fillStyle = st.id === 'tower_chest' || st.id === 'tower_next' ? '#facc15' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Ores & Crates
@@ -1894,31 +1918,23 @@ function openTowerModal() {
 }
 
 function openStageModal() {
-  el('stageList').innerHTML = ZONES.map(z => {
-    const locked = !z.isSafe && !z.isTower && save.lv < z.reqLv && !save.devMode;
+  el('stageList').innerHTML = ZONES.filter(z => !z.isTower).map(z => {
+    const locked = !z.isSafe && save.lv < z.reqLv && !save.devMode;
     const here = save.zone === z.id;
     return `
       <div class="row-card ${here ? 'active-driver' : ''}">
         <div class="row-main">
-          <div class="row-title">${z.icon} ${z.name} ${here ? '<span class="tag-sr">อยู่ตอนนี้</span>' : ''} ${z.isTower ? `<span class="tag-ssr">ชั้นสูงสุด ${save.towerBestFloor || 0}/12</span>` : ''}</div>
+          <div class="row-title">${z.icon} ${z.name} ${here ? '<span class="tag-sr">อยู่ตอนนี้</span>' : ''} ${!z.isSafe ? `<span class="tag-ssr">🗼 มีหอคอย 12 ชั้น</span>` : ''}</div>
           <div class="row-sub">${z.desc}</div>
           <div class="row-sub">ดรอป: ${z.drops} ${z.bossName ? `• บอส: <b>${z.bossName}</b>` : ''}</div>
         </div>
-        <button data-warp-id="${z.id}" class="small-btn ${here && !z.isTower ? 'green' : locked ? 'dim' : z.isTower ? 'gold' : 'go'}">
-          ${z.isTower ? 'เลือกชั้น!' : here ? 'อยู่ที่นี่' : locked ? `LV ${z.reqLv}` : 'วาร์ป!'}
+        <button data-warp-id="${z.id}" class="small-btn ${here ? 'green' : locked ? 'dim' : 'go'}">
+          ${here ? 'อยู่ที่นี่' : locked ? `LV ${z.reqLv}` : 'วาร์ป!'}
         </button>
       </div>`;
   }).join('');
   document.querySelectorAll('[data-warp-id]').forEach(b => {
-    b.onclick = () => {
-      const id = b.getAttribute('data-warp-id');
-      if (id === 'tower_climb') {
-        el('stageModal').classList.add('hidden');
-        openTowerModal();
-      } else {
-        enterZone(id);
-      }
-    };
+    b.onclick = () => enterZone(b.getAttribute('data-warp-id'));
   });
   el('stageModal').classList.remove('hidden');
 }
@@ -2196,8 +2212,6 @@ el('btnTime').onclick = () => {
   showToast(`🕒 เปลี่ยนบรรยากาศเป็น: ${TIME_PRESETS[next].icon} ${TIME_PRESETS[next].label}`);
 };
 el('btnWarpTop').onclick = openStageModal;
-el('btnTowerTop').onclick = openTowerModal;
-if (el('btnCityTowerChip')) el('btnCityTowerChip').onclick = openTowerModal;
 el('btnCloseStage').onclick = () => el('stageModal').classList.add('hidden');
 el('stageModal').onclick = e => { if (e.target === el('stageModal')) el('stageModal').classList.add('hidden'); };
 el('btnCloseTower').onclick = () => el('towerModal').classList.add('hidden');
@@ -2209,7 +2223,7 @@ el('btnTowerNextFloor').onclick = () => {
 };
 el('btnTowerBackCity').onclick = () => {
   el('towerLootModal').classList.add('hidden');
-  enterZone('tokyo');
+  enterZone(towerReturnZone || 'shibuya', { spawnAtTower: true });
 };
 el('btnRespawnTokyo').onclick = () => enterZone('tokyo');
 el('btnSound').onclick = () => { save.sound = !save.sound; el('btnSound').textContent = save.sound ? '🔊' : '🔇'; persist(); };

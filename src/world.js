@@ -221,11 +221,11 @@ export function buildTowerFloorWorld(floorNum = 1) {
   nextPad.group.visible = false; // Activated when floor enemies are cleared!
   group.add(nextPad.group);
 
-  // South Retreat / Return to Tokyo Portal
-  const retPad = makeStationPad(0x38bdf8, '🗼 ออกจากหอคอย / เลือกด่าน', true);
+  // South Exit Portal (Returns Rider right outside the physical 3D Tower in the farming zone!)
+  const retPad = makeStationPad(0x38bdf8, '🗺️ ออกจากหอคอย (กลับด่านฟาร์ม)', true);
   retPad.group.position.set(0, 0, half - 3.2);
   group.add(retPad.group);
-  stations.push({ id: 'warp', label: 'ออกจากหอคอย / กลับโตเกียว', icon: '🗼', x: 0, z: half - 3.2, r: 2.6, action: 'stageModal', mesh: retPad });
+  stations.push({ id: 'exit_tower', label: 'ออกจากหอคอย (กลับสู่หน้าหอคอยในด่านฟาร์ม)', icon: '🗺️', x: 0, z: half - 3.2, r: 2.8, action: 'exit_tower', mesh: retPad });
 
   return {
     group,
@@ -272,21 +272,22 @@ export function buildZoneWorld(zone, towerFloor = 1) {
   };
 
   // 8 Huge Monster Pack Camp Locations spread across the entire 108x108 world!
+  // ('n' camp guards the grand approach leading up to the physical 42m Rider Tower!)
   const packSpawns = [
-    { id: 'nw', x: -30, z: -28, label: 'แคมป์ตะวันตกเฉียงเหนือ' },
-    { id: 'ne', x: 30,  z: -28, label: 'แคมป์ตะวันออกเฉียงเหนือ' },
+    { id: 'nw', x: -30, z: -26, label: 'แคมป์ตะวันตกเฉียงเหนือ' },
+    { id: 'ne', x: 30,  z: -26, label: 'แคมป์ตะวันออกเฉียงเหนือ' },
     { id: 'w',  x: -36, z: 2,   label: 'แคมป์ป่าตะวันตก' },
     { id: 'e',  x: 36,  z: 2,   label: 'แคมป์โซนตะวันออก' },
-    { id: 'c',  x: 0,   z: -14, label: 'ลานกลางด่าน' },
+    { id: 'c',  x: 0,   z: -8,  label: 'ลานกลางด่าน' },
     { id: 'sw', x: -30, z: 28,  label: 'แคมป์ตะวันตกเฉียงใต้' },
     { id: 'se', x: 30,  z: 28,  label: 'แคมป์ตะวันออกเฉียงใต้' },
-    { id: 'n',  x: 0,   z: -36, label: 'เขตบอสฝั่งเหนือ' }
+    { id: 'n',  x: 0,   z: -24, label: 'กองกำลังเฝ้าหน้าหอคอย' }
   ];
 
-  // Helper to ensure props never block player spawn (0, 40), portals, or camp centers
+  // Helper to ensure props never block player spawn (0, 40), the physical 3D Tower forecourt, or camp centers
   const isClearSpot = (x, z, minClear = 5.2) => {
     if (Math.hypot(x, z - 40) < 9.5) return false;       // player spawn & return portal
-    if (Math.hypot(x, z + 45) < 8.5) return false;       // north tower gate
+    if (Math.hypot(x, z + 42) < 14.5) return false;      // physical 42m Rider Tower & grand entrance plaza!
     if (Math.abs(x) < 4.5 && Math.abs(z) < 46) return false; // central north-south lane
     if (Math.abs(z) < 4.5 && Math.abs(x) < 44) return false; // central east-west lane
     for (const c of packSpawns) {
@@ -408,6 +409,7 @@ export function buildZoneWorld(zone, towerFloor = 1) {
       const gx = (rand() - 0.5) * (half * 1.88);
       const gz = (rand() - 0.5) * (half * 1.88);
       if (Math.abs(gx) < 4.3 || Math.abs(gz) < 4.3) continue;
+      if (Math.hypot(gx, gz + 41.5) < 12.8) continue;
       const f = floraModels[i % floraModels.length];
       const gh = f.startsWith('Grass') || f === 'Fern.glb' ? (0.85 + rand() * 0.45) : (1.0 + rand() * 0.45);
       placeModel(group, f, { x: gx, y: 0, z: gz, rotY: rand() * Math.PI * 2, targetHeight: gh, castShadow: false });
@@ -556,16 +558,84 @@ export function buildZoneWorld(zone, towerFloor = 1) {
     }
   }
 
-  // 3. RETURN WARP PORTAL (South Spawn) & DIRECT 12-FLOOR TOWER PORTAL (North!)
+  // 3. RETURN WARP PORTAL (South Spawn)
   const ret = makeStationPad(0x38bdf8, '🗼 กลับโตเกียว / เลือกด่าน', true);
   ret.group.position.set(0, 0, 44);
   group.add(ret.group);
   stations.push({ id: 'warp', label: 'กลับเมืองโตเกียว / เลือกด่าน', icon: '🗼', x: 0, z: 44, r: 2.8, action: 'stageModal', mesh: ret });
 
-  const towerGate = makeStationPad(0xfacc15, '🗼 เข้าหอคอยไรเดอร์ 12 ชั้น', true);
-  towerGate.group.position.set(0, 0, -45);
+  // 4. GIANT PHYSICAL 3D RIDER BATTLE TOWER LANDMARK (12 FLOORS!) STANDING RIGHT INSIDE THE FARMING MAP!
+  const towerZ = -44.5;
+  const towerForecourt = new THREE.Mesh(
+    new THREE.CylinderGeometry(11.2, 12.2, 0.24, 12),
+    mat(0x1e293b, { roughness: 0.45, metalness: 0.45 })
+  );
+  towerForecourt.position.set(0, 0.12, -41.5);
+  towerForecourt.receiveShadow = true;
+  group.add(towerForecourt);
+
+  const plazaRim = new THREE.Mesh(
+    new THREE.TorusGeometry(10.8, 0.16, 8, 36),
+    mat(0xfacc15, { emissive: 0xfacc15, emissiveIntensity: 1.25 })
+  );
+  plazaRim.rotation.x = Math.PI / 2;
+  plazaRim.position.set(0, 0.26, -41.5);
+  group.add(plazaRim);
+
+  // Towering 42m 3D Glass Skyscraper serving as the physical 12-Floor Rider Tower!
+  placeModel(group, '13_Glass_Whole.glb', {
+    x: 0,
+    y: 0.24,
+    z: towerZ,
+    rotY: 0,
+    targetHeight: 42.0,
+    occludable: true,
+    castShadow: true,
+    onPlaced: registerOcc
+  });
+  boxObstacles.push({ minX: -5.2, maxX: 5.2, minZ: towerZ - 4.8, maxZ: towerZ + 4.4 });
+
+  // Dramatic Floating Neon Rings encircling the physical Tower + Golden Sky Beacon!
+  const towerRings = [];
+  [
+    [10.5, 6.2, 0x38bdf8],
+    [21.0, 5.8, 0xfacc15],
+    [32.0, 5.2, 0xa855f7]
+  ].forEach(([ry, rad, col]) => {
+    const rMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(rad, 0.22, 8, 36),
+      mat(col, { emissive: col, emissiveIntensity: 1.5 })
+    );
+    rMesh.rotation.x = Math.PI / 2;
+    rMesh.position.set(0, ry, towerZ);
+    group.add(rMesh);
+    towerRings.push(rMesh);
+  });
+
+  const skyBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 2.2, 62, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+  );
+  skyBeam.position.set(0, 31, towerZ);
+  group.add(skyBeam);
+
+  // Flanking Tower Forecourt Lamps & Chain Bollards
+  [[-6.8, -37.2, Math.PI / 4], [6.8, -37.2, -Math.PI / 4]].forEach(([lx, lz, rot]) => {
+    placeModel(group, 'Road_Lamp.glb', { x: lx, y: 0.24, z: lz, rotY: rot, targetHeight: 5.2, castShadow: false });
+    const pl = new THREE.PointLight(0xfde047, 1.4, 24, 1.4);
+    pl.position.set(lx, 5.0, lz);
+    lampLights.push(pl);
+    group.add(pl);
+  });
+  [[-5.2, -35.0], [5.2, -35.0], [-7.6, -39.5], [7.6, -39.5]].forEach(([bx, bz]) => {
+    placeModel(group, 'Chain_Bollard.glb', { x: bx, y: 0.24, z: bz, targetHeight: 1.0, castShadow: false });
+  });
+
+  // Grand Tower Front Entrance Doorway Trigger Pad right in front of the 42m Tower!
+  const towerGate = makeStationPad(0xfacc15, '🗼 หอคอยไรเดอร์ 12 ชั้น • กดเข้า!', true);
+  towerGate.group.position.set(0, 0.24, -37.6);
   group.add(towerGate.group);
-  stations.push({ id: 'enter_tower', label: 'เข้าท้าทาย หอคอยไรเดอร์ 12 ชั้น!', icon: '🗼', x: 0, z: -45, r: 3.0, action: 'towerModal', mesh: towerGate });
+  stations.push({ id: 'enter_tower', label: 'เข้าท้าทาย หอคอยไรเดอร์ 12 ชั้น!', icon: '🗼', x: 0, z: -37.6, r: 3.4, action: 'towerModal', mesh: towerGate });
 
   return {
     group,
@@ -578,10 +648,17 @@ export function buildZoneWorld(zone, towerFloor = 1) {
     lampLights,
     winMats,
     packSpawns,
+    getGroundY(x, z) {
+      return Math.hypot(x, z + 41.5) <= 11.5 ? 0.24 : 0.02;
+    },
     updateWorld(t) {
       for (const st of stations) {
         if (st.mesh?.label) st.mesh.label.position.y = 3.15 + Math.sin(t * 2.5 + st.x) * 0.12;
       }
+      towerRings.forEach((tr, idx) => {
+        tr.rotation.z = t * (idx % 2 === 0 ? 0.55 : -0.45);
+        tr.position.y = [10.5, 21.0, 32.0][idx] + Math.sin(t * 2 + idx) * 0.35;
+      });
       return null;
     }
   };
