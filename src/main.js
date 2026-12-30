@@ -4,7 +4,7 @@ import { createSFX } from './audio.js';
 import { createChibiRider, createEnemyMesh, createOreMesh, createCrateMesh, createTowerChestMesh, createDropMesh } from './models.js';
 import { buildZoneWorld } from './world.js';
 import { updateAssetGlowForTime, beginLoadBatch, waitForLoadBatch, clearWorldAssetInstances } from './assetLoader.js';
-import { spawnAnimeSlash, spawnImpactCrown, spawnRadialSparks, updateSlashVfx, clearSlashVfx } from './slashVfx.js';
+import { spawnAnimeSlash, spawnRadialSparks, updateSlashVfx, clearSlashVfx } from './slashVfx.js';
 
 const el = id => document.getElementById(id);
 const SAVE_KEY = 'henshin_3d_tokyo_v1';
@@ -848,7 +848,6 @@ function doAttack() {
   });
 
   let hitAny = false;
-  let spawnedCrown = false;
 
   for (const e of enemies) {
     const dist = Math.hypot(e.x - player.x, e.z - player.z);
@@ -862,38 +861,20 @@ function doAttack() {
       addPopup3D(e.x, 1.8, e.z, crit ? `${dmg}!` : `${dmg}`, crit ? '#facc15' : '#ffffff');
       hitAny = true;
 
-      // Blinding white jagged Anime Impact Crown on Crit, Combo-3 Finisher, or Kill; fiery sparks on normal hits!
-      if ((crit || step === 2 || e.hp <= 0) && !spawnedCrown) {
-        spawnImpactCrown(fxGroup, {
-          x: e.x,
-          y: groundY + 0.25,
-          z: e.z,
-          scale: crit || e.hp <= 0 ? 1.22 : 1.08,
-          sparkCount: crit ? 38 : 28
-        });
-        spawnedCrown = true;
-      } else {
-        spawnRadialSparks(fxGroup, e.x, groundY + 0.85, e.z, 20, 1.05);
-      }
+      // Crisp fiery hit sparks on contact (no bulky white explosion!)
+      spawnRadialSparks(fxGroup, e.x, groundY + 0.85, e.z, crit ? 22 : 14, crit ? 0.95 : 0.78);
 
       if (e.hp <= 0) handleKill(e);
     }
   }
   enemies = enemies.filter(e => e.hp > 0);
 
-  // On 3rd-hit Combo Finisher swung in open air, unleash the signature Photo-2 white anime impact crown right at the strike!
-  if (step === 2 && !spawnedCrown) {
-    const fxX = player.x + Math.sin(player.yaw) * 1.15;
-    const fxZ = player.z + Math.cos(player.yaw) * 1.15;
-    spawnImpactCrown(fxGroup, { x: fxX, y: groundY + 0.25, z: fxZ, scale: 1.12, sparkCount: 30 });
-  }
-
   for (const o of ores) {
     if (Math.hypot(o.x - player.x, o.z - player.z) < reach) {
       o.hp -= 1;
       sfx.hit(false);
       spawnRing(o.x, o.z, MAT_META[o.kind].color, 1.3);
-      spawnRadialSparks(fxGroup, o.x, groundY + 0.65, o.z, 14, 0.85);
+      spawnRadialSparks(fxGroup, o.x, groundY + 0.65, o.z, 10, 0.72);
       if (o.hp <= 0) {
         scene.remove(o.mesh.group);
         spawnDrop(o.x, o.z, o.kind, 1 + (Math.random() < 0.35 ? 1 : 0));
@@ -907,7 +888,7 @@ function doAttack() {
       c.hp -= 1;
       sfx.hit(false);
       spawnRing(c.x, c.z, 0xfbbf24, 1.4);
-      spawnRadialSparks(fxGroup, c.x, groundY + 0.65, c.z, 14, 0.85);
+      spawnRadialSparks(fxGroup, c.x, groundY + 0.65, c.z, 10, 0.72);
       if (c.hp <= 0) {
         scene.remove(c.mesh);
         spawnDrop(c.x, c.z, 'gold', 30);
@@ -920,9 +901,7 @@ function doAttack() {
 
   if (hitAny) {
     player.sp = Math.min(100, player.sp + 11);
-    shake = step === 2 ? 0.16 : 0.09;
-  } else if (step === 2) {
-    shake = 0.07;
+    shake = step === 2 ? 0.14 : 0.08;
   }
 }
 
@@ -950,27 +929,20 @@ function doSkill() {
   player.atkDur = 0.34;
   player.atkTimer = 0.34;
   player.lastCombo = 2;
-  shake = 0.32;
+  shake = 0.28;
   sfx.henshin();
   spawnRing(player.x, player.z, drv.c.fx, 7.5);
 
-  // Massive Ultimate Hurricane Slash + Gigantic Blinding White Anime Impact Crown!
+  // Clean giant Ultimate Hurricane Slash (sweeping ribbons + fiery spark shower, no white explosion!)
   spawnAnimeSlash(fxGroup, {
     x: player.x,
-    y: groundY + 0.95,
+    y: groundY + 0.92,
     z: player.z,
     yaw: player.yaw,
     comboStep: 2,
-    scale: 1.95,
+    scale: 1.75,
     accentHex: drv.c.fx,
     isUltimate: true
-  });
-  spawnImpactCrown(fxGroup, {
-    x: player.x,
-    y: groundY + 0.2,
-    z: player.z,
-    scale: 1.85,
-    sparkCount: 48
   });
 
   showCutin(drv.skill.toUpperCase() + '!', `${drv.name} • ${drv.belt}`, drv.c.eye);
@@ -980,7 +952,7 @@ function doSkill() {
       const dmg = Math.round(d.atk * 3.2);
       e.hp -= dmg;
       e.hitFlash = 0.18;
-      spawnRadialSparks(fxGroup, e.x, groundY + 0.9, e.z, 14, 1.1);
+      spawnRadialSparks(fxGroup, e.x, groundY + 0.9, e.z, 14, 0.95);
       addPopup3D(e.x, 2.2, e.z, `${dmg}!`, '#fde047');
       if (e.hp <= 0) handleKill(e);
     }

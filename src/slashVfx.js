@@ -776,8 +776,8 @@ export function spawnArcSparks(fxGroup, {
     const mesh = new THREE.Mesh(c.geoSpark, mat);
     mesh.position.set(sx, sy, sz);
     mesh.renderOrder = 23;
-    const thickness = (isLongStreak ? (0.68 + Math.random() * 0.72) : (0.42 + Math.random() * 0.42)) * scale;
-    const baseLen = (isLongStreak ? (1.35 + Math.random() * 2.15) : (0.36 + Math.random() * 0.48)) * scale;
+    const thickness = (isLongStreak ? (0.42 + Math.random() * 0.36) : (0.28 + Math.random() * 0.24)) * scale;
+    const baseLen = (isLongStreak ? (0.85 + Math.random() * 1.05) : (0.24 + Math.random() * 0.26)) * scale;
     mesh.scale.set(thickness, thickness, baseLen);
     mesh.lookAt(sx + vx, sy + vy, sz + vz);
     fxGroup.add(mesh);
@@ -833,8 +833,8 @@ export function spawnRadialSparks(fxGroup, x, y, z, count = 22, scale = 1.0) {
     const mesh = new THREE.Mesh(c.geoSpark, mat);
     mesh.position.set(x, y, z);
     mesh.renderOrder = 23;
-    const thickness = (isStreak ? 0.68 + Math.random() * 0.68 : 0.38 + Math.random() * 0.36) * scale;
-    const baseLen = (isStreak ? 1.25 + Math.random() * 1.95 : 0.34 + Math.random() * 0.44) * scale;
+    const thickness = (isStreak ? 0.42 + Math.random() * 0.34 : 0.26 + Math.random() * 0.22) * scale;
+    const baseLen = (isStreak ? 0.80 + Math.random() * 0.95 : 0.22 + Math.random() * 0.26) * scale;
     mesh.scale.set(thickness, thickness, baseLen);
     mesh.lookAt(x + vx, y + vy, z + vz);
     fxGroup.add(mesh);
